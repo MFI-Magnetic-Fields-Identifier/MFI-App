@@ -174,7 +174,38 @@ export function PhotoIdentification() {
               </section>
             )}
             {upload.motorError && <p className="upload-feedback upload-error">{upload.motorError}</p>}
-            <p className="field-note"><strong>Campo magnético:</strong> esta API identifica o modelo e consulta seus dados; ela ainda não retorna uma medição em teslas nem uma simulação do campo.</p>
+            {upload.prediction.status !== 'unknown' && (
+              <section className="field-estimate" aria-label="Estimativa do campo magnético">
+                <div className="field-estimate-heading">
+                  <div>
+                    <p className="prediction-status">Campo magnético estimado</p>
+                    <p className="field-estimate-state">Estimativa indisponível</p>
+                  </div>
+                  <span className="field-estimate-badge">SEM MODELO DE CAMPO</span>
+                </div>
+                <div className="field-estimate-content">
+                  <figure className="field-visual">
+                    <svg viewBox="0 0 320 150" role="img" aria-labelledby="field-visual-title field-visual-description">
+                      <title id="field-visual-title">Ilustração conceitual do campo em torno de um motor</title>
+                      <desc id="field-visual-description">Linhas ilustrativas sem escala ou intensidade calculada.</desc>
+                      <ellipse className="field-orbit field-orbit-outer" cx="160" cy="76" rx="145" ry="65" />
+                      <ellipse className="field-orbit field-orbit-middle" cx="160" cy="76" rx="115" ry="49" />
+                      <ellipse className="field-orbit field-orbit-inner" cx="160" cy="76" rx="87" ry="34" />
+                      <rect className="field-motor" x="91" y="48" width="138" height="56" rx="12" />
+                      <path className="field-ribs" d="M111 51v50m16-53v56m16-56v56m16-56v56m16-56v56m16-53v50" />
+                      <path className="field-shaft" d="M229 68h29v16h-29" />
+                    </svg>
+                    <figcaption>Visual conceitual · sem escala</figcaption>
+                  </figure>
+                  <div className="field-value-block">
+                    <p className="field-value">— <span>µT</span></p>
+                    <p className="field-value-caption">sem dado calculado pela API</p>
+                  </div>
+                </div>
+                <p className="field-estimate-note">A API atual identifica o modelo e consulta o catálogo, mas não fornece uma estimativa magnética. A câmera não mede o campo; a ilustração não representa uma leitura real.</p>
+              </section>
+            )}
+            <p className="field-note"><strong>Para medir em teslas:</strong> é necessário um sensor magnético apropriado. O magnetômetro do celular, quando disponível, mede apenas o campo local junto ao aparelho.</p>
           </div>
         )}
       </div>

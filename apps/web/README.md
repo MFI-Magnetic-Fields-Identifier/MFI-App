@@ -37,7 +37,7 @@ $env:MFI_CHECKPOINT = (Resolve-Path .\models\demo-v1\best.pt).Path
 
 No frontend, clique em **Abrir câmera**, enquadre o motor e clique em **Capturar imagem**; então clique em **Analisar motor**. Também é possível escolher um JPEG, PNG ou WebP de até 8 MiB. A captura é reduzida para no máximo 1920 pixels no maior lado e enviada como JPEG. A API recebe uma imagem estática por chamada: não há classificação contínua de vídeo.
 
-Após a previsão, a interface consulta `GET /motors/{model_id}` para buscar fabricante e especificações do melhor candidato, quando o status não é `unknown`. Em `needs_confirmation`, o item é exibido como candidato para revisão, não como identificação confirmada. A tela informa que a API atual não retorna medição de campo em teslas nem dados para simular o campo magnético.
+Após a previsão, a interface consulta `GET /motors/{model_id}` para buscar fabricante e especificações do melhor candidato, quando o status não é `unknown`. Em `needs_confirmation`, o item é exibido como candidato para revisão, não como identificação confirmada. O resultado inclui um card com uma ilustração conceitual do campo, marcada sem escala, e mantém o valor em `— µT`: a API atual não calcula nem retorna uma estimativa magnética. A câmera não mede o campo; uma medição real exige sensor magnético apropriado.
 
 Para verificar a integração com dados sintéticos, capture ou escolha uma imagem de `ComputerVisionPython/dataset/raw/`. A tela deve mostrar o estado da identificação, candidatos `demo-*` e, se o catálogo tiver o ID candidato, seus dados técnicos. Para verificar indisponibilidade, pare a API e envie novamente. A seleção manual deve continuar funcionando.
 
