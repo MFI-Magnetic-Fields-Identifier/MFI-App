@@ -175,9 +175,10 @@ export function PhotoIdentification() {
               </section>
             )}
             {upload.motorError && <p className="upload-feedback upload-error">{upload.motorError}</p>}
-            {upload.prediction.status !== 'unknown' && (
-              <FieldSimulation motorClass={upload.prediction.candidates[0].model_id} />
-            )}
+            <FieldSimulation
+              motorClass={upload.prediction.candidates[0].model_id}
+              uncertain={upload.prediction.status === 'unknown'}
+            />
           </div>
         )}
       </div>

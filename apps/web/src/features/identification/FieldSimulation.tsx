@@ -1,5 +1,6 @@
 type FieldSimulationProps = {
   motorClass: string
+  uncertain: boolean
 }
 
 const simulations: Record<string, { title: string; description: string; mode: string }> = {
@@ -26,7 +27,7 @@ const fallback = {
   mode: 'generic',
 }
 
-export function FieldSimulation({ motorClass }: FieldSimulationProps) {
+export function FieldSimulation({ motorClass, uncertain }: FieldSimulationProps) {
   const simulation = simulations[motorClass] ?? fallback
 
   return (
@@ -36,7 +37,9 @@ export function FieldSimulation({ motorClass }: FieldSimulationProps) {
           <p className="prediction-status">Simulação visual</p>
           <h3>{simulation.title}</h3>
         </div>
-        <span className="field-simulation-badge">CONCEITUAL</span>
+        <span className="field-simulation-badge">
+          {uncertain ? 'CANDIDATO INCERTO' : 'CONCEITUAL'}
+        </span>
       </div>
 
       <figure className="field-simulation-figure">
@@ -81,6 +84,7 @@ export function FieldSimulation({ motorClass }: FieldSimulationProps) {
       </figure>
 
       <p className="field-simulation-note">
+        {uncertain && 'A classificação ficou inconclusiva; a animação usa apenas o candidato mais provável. '}
         A câmera identifica a classe do motor; esta animação ilustra um princípio de funcionamento. Ela não mede o campo real nem calcula um valor em teslas.
       </p>
     </section>
