@@ -145,7 +145,7 @@ export function PhotoIdentification() {
       </form>
 
       <div aria-live="polite" aria-atomic="true">
-        {pending && <p className="upload-feedback">Analisando a foto…</p>}
+        {pending && <p className="upload-feedback">Analisando a foto… No plano grátis, a API pode levar mais de 50 segundos para iniciar após ficar inativa.</p>}
         {upload.state === 'error' && <p className="upload-feedback upload-error">{upload.message}</p>}
         {upload.state === 'result' && (
           <div className="upload-feedback">

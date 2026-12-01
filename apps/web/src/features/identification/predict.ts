@@ -7,6 +7,7 @@ const photoTypes = {
 const acceptedTypes = new Set(Object.values(photoTypes))
 export const photoAccept = '.jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp'
 const maxPhotoBytes = 8 * 1024 * 1024
+const predictionTimeoutMs = 90_000
 
 export type PredictionStatus = 'accepted' | 'needs_confirmation' | 'unknown'
 
@@ -62,11 +63,11 @@ export async function predictPhoto(photo: File): Promise<Prediction> {
       method: 'POST',
       headers: { 'Content-Type': contentType },
       body: photo,
-      signal: AbortSignal.timeout(30_000),
+      signal: AbortSignal.timeout(predictionTimeoutMs),
     })
   } catch (error) {
     if (error instanceof DOMException && error.name === 'TimeoutError') {
-      throw new Error('A previsão demorou mais de 30 segundos. Tente novamente.')
+      throw new Error('A análise passou de 90 segundos. A API pode estar iniciando após um período sem uso; tente novamente.')
     }
     throw new Error('Não foi possível conectar à API de identificação.')
   }
