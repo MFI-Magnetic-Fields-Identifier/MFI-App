@@ -11,9 +11,9 @@ type FieldSimulationProps = {
 type EdgePoint = { x: number; y: number; nx: number; ny: number }
 
 const colors: Record<string, { glow: string; particle: string; speed: number }> = {
-  motor_cc: { glow: '76, 190, 255', particle: '190, 240, 255', speed: 0.00034 },
-  motor_inducao: { glow: '60, 238, 194', particle: '190, 255, 232', speed: 0.00048 },
-  motor_passo: { glow: '255, 174, 93', particle: '255, 235, 180', speed: 0.00025 },
+  motor_cc: { glow: '143, 35, 255', particle: '235, 204, 255', speed: 0.00034 },
+  motor_inducao: { glow: '143, 35, 255', particle: '235, 204, 255', speed: 0.00048 },
+  motor_passo: { glow: '143, 35, 255', particle: '235, 204, 255', speed: 0.00025 },
 }
 
 export function FieldSimulation({ motorClass, bounds, mask, uncertain }: FieldSimulationProps) {
@@ -37,7 +37,7 @@ export function FieldSimulation({ motorClass, bounds, mask, uncertain }: FieldSi
     const maskContext = maskCanvas.getContext('2d')
     if (!maskContext) return
 
-    const [red, green, blue] = (colors[motorClass]?.glow ?? '128, 170, 255').split(',').map(Number)
+    const [red, green, blue] = (colors[motorClass]?.glow ?? '143, 35, 255').split(',').map(Number)
     const imageData = maskContext.createImageData(mask.width, mask.height)
     let totalX = 0
     let totalY = 0
@@ -90,7 +90,7 @@ export function FieldSimulation({ motorClass, bounds, mask, uncertain }: FieldSi
     const canvas = canvasRef.current
     const context = canvas?.getContext('2d')
     if (!canvas || !context) return
-    const palette = colors[motorClass] ?? { glow: '128, 170, 255', particle: '221, 233, 255', speed: 0.0004 }
+      const palette = colors[motorClass] ?? { glow: '143, 35, 255', particle: '235, 204, 255', speed: 0.0004 }
     let animationFrame = 0
     const startTime = performance.now()
     const pixelRatio = Math.min(window.devicePixelRatio || 1, 2)
@@ -116,11 +116,14 @@ export function FieldSimulation({ motorClass, bounds, mask, uncertain }: FieldSi
         // Blur the segmented silhouette, then subtract the solid mask. This
         // leaves a soft corona outside the actual motor edge.
         context.save()
-        context.filter = 'blur(22px)'
-        context.globalAlpha = 0.78 * opacity
+        context.filter = 'blur(26px)'
+        context.globalAlpha = 0.68 * opacity
         context.drawImage(maskCanvas, 0, 0, width, height)
-        context.filter = 'blur(8px)'
-        context.globalAlpha = 0.52 * opacity
+        context.filter = 'blur(10px)'
+        context.globalAlpha = 0.88 * opacity
+        context.drawImage(maskCanvas, 0, 0, width, height)
+        context.filter = 'blur(5px)'
+        context.globalAlpha = 1
         context.drawImage(maskCanvas, 0, 0, width, height)
         context.filter = 'none'
         context.globalCompositeOperation = 'destination-out'
@@ -156,7 +159,7 @@ export function FieldSimulation({ motorClass, bounds, mask, uncertain }: FieldSi
       const points = edgePointsRef.current
       const elapsed = now - startTime
       const bounds = boundsRef.current
-      const particleCount = points.length ? Math.min(110, points.length) : 48
+      const particleCount = points.length ? Math.min(64, points.length) : 48
       context.shadowColor = `rgba(${palette.glow}, ${opacity})`
       context.shadowBlur = 16
       for (let index = 0; index < particleCount; index += 1) {

@@ -21,7 +21,7 @@ type ObjectDetector = (
 ) => Promise<DetectionOutput[]>
 type MaskTensor = { dims: number[]; data: ArrayLike<number> }
 type SamInputs = { original_sizes: [number, number][]; reshaped_input_sizes: [number, number][]; [key: string]: unknown }
-type SamProcessor = ((image: RawImage, options: { input_boxes: number[][][] }) => Promise<SamInputs>) & {
+type SamProcessor = ((image: RawImage, options: { input_points: number[][][]; input_labels: number[][] }) => Promise<SamInputs>) & {
   post_process_masks: (masks: MaskTensor, originalSizes: [number, number][], reshapedSizes: [number, number][], options: { binarize: boolean }) => Promise<MaskTensor[]>
 }
 type SamRunner = (inputs: SamInputs) => Promise<{ pred_masks: MaskTensor; iou_scores: MaskTensor }>
@@ -73,8 +73,35 @@ function getSegmenter(): Promise<Segmenter> {
 
 async function segmentMotor(canvas: OffscreenCanvas, box: DetectionOutput['box']): Promise<{ data: Uint8Array; width: number; height: number }> {
   const { processor, model } = await getSegmenter()
-  const image = RawImage.fromCanvas(canvas)
-  const inputs = await processor(image, { input_boxes: [[[box.xmin, box.ymin, box.xmax, box.ymax]]] })
+  const boxWidth = box.xmax - box.xmin
+  const boxHeight = box.ymax - box.ymin
+  const paddingX = boxWidth * 0.16
+  const paddingY = boxHeight * 0.16
+  const cropX = Math.max(0, Math.floor(box.xmin - paddingX))
+  const cropY = Math.max(0, Math.floor(box.ymin - paddingY))
+  const cropRight = Math.min(canvas.width, Math.ceil(box.xmax + paddingX))
+  const cropBottom = Math.min(canvas.height, Math.ceil(box.ymax + paddingY))
+  const cropWidth = Math.max(1, cropRight - cropX)
+  const cropHeight = Math.max(1, cropBottom - cropY)
+  const cropCanvas = new OffscreenCanvas(cropWidth, cropHeight)
+  const cropContext = cropCanvas.getContext('2d')
+  if (!cropContext) throw new Error('Não foi possível preparar o recorte do motor.')
+  cropContext.drawImage(canvas, cropX, cropY, cropWidth, cropHeight, 0, 0, cropWidth, cropHeight)
+
+  const image = RawImage.fromCanvas(cropCanvas)
+  const centerX = (box.xmin + box.xmax) / 2 - cropX
+  const centerY = (box.ymin + box.ymax) / 2 - cropY
+  const bodyY = (box.ymin + boxHeight * 0.56) - cropY
+  const points = [
+    [centerX, centerY],
+    [box.xmin + boxWidth * 0.28 - cropX, bodyY],
+    [box.xmin + boxWidth * 0.72 - cropX, bodyY],
+    [Math.max(1, cropWidth * 0.04), Math.max(1, cropHeight * 0.04)],
+    [cropWidth - Math.max(1, cropWidth * 0.04), Math.max(1, cropHeight * 0.04)],
+    [cropWidth - Math.max(1, cropWidth * 0.04), cropHeight - Math.max(1, cropHeight * 0.04)],
+    [Math.max(1, cropWidth * 0.04), cropHeight - Math.max(1, cropHeight * 0.04)],
+  ]
+  const inputs = await processor(image, { input_points: [points], input_labels: [[1, 1, 1, 0, 0, 0, 0]] })
   const output = await model(inputs)
   const masks = await processor.post_process_masks(output.pred_masks, inputs.original_sizes, inputs.reshaped_input_sizes, { binarize: true })
   const mask = masks[0]
@@ -85,16 +112,25 @@ async function segmentMotor(canvas: OffscreenCanvas, box: DetectionOutput['box']
   for (let i = 1; i < candidates; i += 1) {
     if (scoreData[scoreOffset + i] > scoreData[scoreOffset + selected]) selected = i
   }
-  const targetWidth = Math.min(320, sourceWidth)
-  const targetHeight = Math.max(1, Math.round(sourceHeight * targetWidth / sourceWidth))
+  const targetWidth = Math.min(320, canvas.width)
+  const scale = targetWidth / canvas.width
+  const targetHeight = Math.max(1, Math.round(canvas.height * scale))
+  const targetCropX = Math.round(cropX * scale)
+  const targetCropY = Math.round(cropY * scale)
+  const targetCropWidth = Math.max(1, Math.round(cropWidth * scale))
+  const targetCropHeight = Math.max(1, Math.round(cropHeight * scale))
   const data = new Uint8Array(targetWidth * targetHeight)
   const channelSize = sourceWidth * sourceHeight
   const channelOffset = (batch - 1) * candidates * channelSize + selected * channelSize
-  for (let y = 0; y < targetHeight; y += 1) {
-    const sourceY = Math.min(sourceHeight - 1, Math.floor(y * sourceHeight / targetHeight))
-    for (let x = 0; x < targetWidth; x += 1) {
-      const sourceX = Math.min(sourceWidth - 1, Math.floor(x * sourceWidth / targetWidth))
-      data[y * targetWidth + x] = mask.data[channelOffset + sourceY * sourceWidth + sourceX] > 0 ? 255 : 0
+  for (let y = 0; y < targetCropHeight; y += 1) {
+    const targetY = targetCropY + y
+    if (targetY >= targetHeight) continue
+    const sourceY = Math.min(sourceHeight - 1, Math.floor(y * sourceHeight / targetCropHeight))
+    for (let x = 0; x < targetCropWidth; x += 1) {
+      const targetX = targetCropX + x
+      if (targetX >= targetWidth) continue
+      const sourceX = Math.min(sourceWidth - 1, Math.floor(x * sourceWidth / targetCropWidth))
+      data[targetY * targetWidth + targetX] = mask.data[channelOffset + sourceY * sourceWidth + sourceX] > 0 ? 255 : 0
     }
   }
   return { data, width: targetWidth, height: targetHeight }
