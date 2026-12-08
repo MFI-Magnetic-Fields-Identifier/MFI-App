@@ -159,7 +159,6 @@ export function PhotoIdentification() {
           <FieldSimulation
             motorClass={detection.motorClass}
             bounds={detection.bounds}
-            videoRatio={videoRatio}
             uncertain={detection.score < 0.2}
           />
         )}

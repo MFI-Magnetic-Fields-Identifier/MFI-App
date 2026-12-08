@@ -107,45 +107,9 @@ h1 {
 .motor-specs div { padding: 0.65rem; border: 1px solid #2c434a; border-radius: 0.45rem; }
 .motor-specs dt { color: var(--muted); font-size: 0.75rem; overflow-wrap: anywhere; }
 .motor-specs dd { margin: 0.25rem 0 0; font-weight: 600; overflow-wrap: anywhere; }
-.field-overlay { position: absolute; overflow: visible; pointer-events: none; transition: left 75ms linear, top 75ms linear, width 75ms linear, height 75ms linear; }
-.field-overlay-lines { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-.field-aura { opacity: 0.38; animation: aura-breathe 3.6s ease-in-out infinite; }
-.field-lines { opacity: 0.64; }
-.field-line { stroke-width: 1.6; stroke-dasharray: 5 16; animation: field-flow 5s linear infinite; }
-.field-overlay--dc .field-line { stroke: #7bc5ff; }
-.field-line--dc-outer { stroke-width: 2.5; opacity: 0.72; animation-duration: 5s; animation-direction: reverse; }
-.field-line--dc-inner { stroke-width: 2.3; opacity: 0.9; animation-duration: 3s; animation-direction: reverse; }
-.field-line--dc-axis { stroke-width: 1.5; stroke-dasharray: 4 9; opacity: 0.72; animation-direction: reverse; }
-.field-line--dc-arrow { stroke-width: 2.5; stroke-dasharray: none; }
-.field-particle { fill: #dcffff; stroke: #7bc5ff; stroke-width: 2; }
-.field-particle--two { fill: #f0d6ff; stroke: #b98bff; }
-.field-overlay--induction .field-line { stroke: #5df0cf; }
-.field-line--induction-loop { stroke-width: 2.2; stroke-dasharray: 6 12; opacity: 0.75; }
-.field-line--induction-inner { opacity: 0.55; animation-duration: 2.4s; }
-.field-rotor { transform-origin: 260px 160px; animation: field-rotate 4s linear infinite; }
-.field-line--phase { stroke-width: 2.5; stroke-dasharray: 7 7; opacity: 0.88; }
-.field-line--vector { stroke-width: 3; stroke-dasharray: none; }
-.field-rotor-center { fill: #baffeb; stroke: #eafff8; stroke-width: 2; }
-.field-step { stroke-width: 3; stroke-dasharray: 8 7; opacity: 0.25; animation: field-step-pulse 1.6s ease-in-out infinite; }
-.field-step--top { animation-delay: 0s; }
-.field-step--right { animation-delay: 0.4s; }
-.field-step--bottom { animation-delay: 0.8s; }
-.field-step--left { animation-delay: 1.2s; }
-.field-stepper-rotor { stroke: #ffe9bd; stroke-width: 3; stroke-dasharray: none; }
-.field-stepper-core { stroke: #baffeb; stroke-width: 2; stroke-dasharray: 4 6; opacity: 0.92; }
-.field-stepper-core-mark { stroke: #eafff8; stroke-width: 4; }
-.field-overlay--stepper .field-line { stroke: #ffbd76; }
-.field-overlay--generic .field-line { stroke: #d5c2ff; }
+.field-effect { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
-@keyframes field-flow { to { stroke-dashoffset: -72; } }
-@keyframes field-rotate { to { transform: rotate(360deg); } }
-@keyframes field-step-pulse { 0%, 100% { opacity: 0.24; stroke-width: 2; } 35%, 65% { opacity: 1; stroke-width: 4; } }
 @keyframes live-pulse { 50% { opacity: 0.45; } }
-@keyframes aura-breathe { 50% { opacity: 0.48; transform: scale(0.96); transform-origin: center; } }
-@media (prefers-reduced-motion: reduce) {
-  .field-line, .field-rotor, .field-step, .field-aura, .live-indicator span { animation: none; }
-  .field-step { opacity: 0.7; }
-}
 
 .score-note { color: var(--muted); font-size: 0.875rem; }
 
