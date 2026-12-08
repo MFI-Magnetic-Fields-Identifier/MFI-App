@@ -5,7 +5,7 @@ type MotorMask = { data: Uint8Array; width: number; height: number }
 type FieldSimulationProps = {
   motorClass: string
   bounds: MotorBounds
-  mask: MotorMask
+  mask?: MotorMask
   uncertain: boolean
 }
 type EdgePoint = { x: number; y: number; nx: number; ny: number }
@@ -26,6 +26,11 @@ export function FieldSimulation({ motorClass, bounds, mask, uncertain }: FieldSi
   uncertainRef.current = uncertain
 
   useEffect(() => {
+    if (!mask) {
+      maskCanvasRef.current = null
+      edgePointsRef.current = []
+      return
+    }
     const maskCanvas = document.createElement('canvas')
     maskCanvas.width = mask.width
     maskCanvas.height = mask.height

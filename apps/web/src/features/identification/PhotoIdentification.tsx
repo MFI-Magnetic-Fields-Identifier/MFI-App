@@ -49,7 +49,15 @@ export function PhotoIdentification() {
       setLiveStatus(modelLoaded ? 'analyzing' : 'loading-model')
       setLiveError(null)
       try {
-        const result = await detectMotorInFrame(makeVideoCanvas(video))
+        const result = await detectMotorInFrame(makeVideoCanvas(video), (frameId, mask, error) => {
+          if (cancelled) return
+          if (error) setLiveError(`Não foi possível segmentar o contorno: ${error}`)
+          if (mask) {
+            if (previousDetection?.frameId === frameId) previousDetection = { ...previousDetection, mask }
+            setDetection((current) => current?.frameId === frameId ? { ...current, mask } : current)
+            setLiveError(null)
+          }
+        })
         if (cancelled) return
         modelLoaded = true
         if (result) {
@@ -57,6 +65,7 @@ export function PhotoIdentification() {
           const stabilized = previousDetection?.motorClass === result.motorClass
             ? {
                 ...result,
+                mask: previousDetection.mask ?? result.mask,
                 bounds: {
                   x: previousDetection.bounds.x * 0.2 + result.bounds.x * 0.8,
                   y: previousDetection.bounds.y * 0.2 + result.bounds.y * 0.8,
@@ -169,7 +178,7 @@ export function PhotoIdentification() {
         {!cameraOpen
           ? <button type="button" onClick={startCamera}>Iniciar câmera e análise ao vivo</button>
           : <button type="button" className="secondary-button" onClick={stopCamera}>Parar câmera</button>}
-        {cameraOpen && <span className="live-indicator"><span />{statusText[liveStatus]}</span>}
+        {cameraOpen && <span className="live-indicator"><span />{detection ? detection.mask ? 'Motor localizado e contorno acompanhado' : 'Motor localizado; segmentando o contorno…' : statusText[liveStatus]}</span>}
       </div>
 
       {cameraError && <p className="upload-feedback upload-error" role="alert">{cameraError}</p>}

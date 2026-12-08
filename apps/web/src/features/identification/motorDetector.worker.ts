@@ -108,7 +108,7 @@ function getDetector(): Promise<ObjectDetector> {
   return detectorPromise
 }
 
-async function detect(frame: ImageBitmap): Promise<LocalMotorDetection | null> {
+async function detect(frame: ImageBitmap): Promise<{ result: LocalMotorDetection | null; canvas?: OffscreenCanvas; box?: DetectionOutput['box'] }> {
   const canvas = new OffscreenCanvas(frame.width, frame.height)
   const context = canvas.getContext('2d')
   if (!context) throw new Error('Não foi possível preparar o quadro para detecção.')
@@ -120,35 +120,77 @@ async function detect(frame: ImageBitmap): Promise<LocalMotorDetection | null> {
     .filter((item) => item.score >= 0.12 && item.box.xmax > item.box.xmin && item.box.ymax > item.box.ymin)
     .sort((a, b) => b.score - a.score)[0]
   const match = labels.find((item) => item.prompt === best?.label)
-  if (!best || !match) return null
+  if (!best || !match) return { result: null }
 
   const x1 = Math.max(0, Math.min(1, best.box.xmin / canvas.width))
   const y1 = Math.max(0, Math.min(1, best.box.ymin / canvas.height))
   const x2 = Math.max(x1, Math.min(1, best.box.xmax / canvas.width))
   const y2 = Math.max(y1, Math.min(1, best.box.ymax / canvas.height))
-  if (x2 - x1 < 0.04 || y2 - y1 < 0.04) return null
+  if (x2 - x1 < 0.04 || y2 - y1 < 0.04) return { result: null }
 
-  const mask = await segmentMotor(canvas, best.box)
   const classConfirmed = best.score >= 0.45
   return {
-    motorClass: classConfirmed ? match.kind : 'motor_desconhecido',
-    label: classConfirmed ? match.name : 'Motor elétrico (tipo não confirmado)',
-    score: best.score,
-    bounds: { x: x1, y: y1, width: x2 - x1, height: y2 - y1 },
-    mask,
+    canvas,
+    box: best.box,
+    result: {
+      motorClass: classConfirmed ? match.kind : 'motor_desconhecido',
+      label: classConfirmed ? match.name : 'Motor elétrico (tipo não confirmado)',
+      score: best.score,
+      bounds: { x: x1, y: y1, width: x2 - x1, height: y2 - y1 },
+      frameId: 0,
+    },
+  }
+}
+
+let queuedFrame: WorkerMessage | null = null
+let processingFrames = false
+
+async function processFrame({ id, frame }: WorkerMessage): Promise<void> {
+  try {
+    const { result, canvas, box } = await detect(frame)
+    workerScope.postMessage({ id, result })
+    if (result && canvas && box) {
+      try {
+        const mask = await segmentMotor(canvas, box)
+        workerScope.postMessage({ id, mask }, [mask.data.buffer])
+      } catch (error) {
+        workerScope.postMessage({
+          id,
+          maskError: error instanceof Error ? error.message : 'Não foi possível segmentar o contorno do motor.',
+        })
+      }
+    }
+  } catch (error) {
+    workerScope.postMessage({
+      id,
+      error: error instanceof Error ? error.message : 'Falha no detector local.',
+    })
+  } finally {
+    frame.close()
+  }
+}
+
+async function drainFrameQueue(): Promise<void> {
+  if (processingFrames) return
+  processingFrames = true
+  try {
+    while (queuedFrame) {
+      const next = queuedFrame
+      queuedFrame = null
+      await processFrame(next)
+    }
+  } finally {
+    processingFrames = false
+    if (queuedFrame) void drainFrameQueue()
   }
 }
 
 workerScope.addEventListener('message', (event) => {
-  const { id, frame } = (event as MessageEvent<WorkerMessage>).data
-  void detect(frame)
-    .then((result) => {
-      const maskData = result?.mask.data
-      workerScope.postMessage({ id, result }, maskData ? [maskData.buffer] : [])
-    })
-    .catch((error: unknown) => workerScope.postMessage({
-      id,
-      error: error instanceof Error ? error.message : 'Falha no detector local.',
-    }))
-    .finally(() => frame.close())
+  const next = (event as MessageEvent<WorkerMessage>).data
+  if (queuedFrame) {
+    workerScope.postMessage({ id: queuedFrame.id, result: null })
+    queuedFrame.frame.close()
+  }
+  queuedFrame = next
+  void drainFrameQueue()
 })
