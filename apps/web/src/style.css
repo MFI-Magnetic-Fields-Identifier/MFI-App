@@ -155,6 +155,7 @@ h1 {
 .field-overlay-label { position: absolute; inset: 0.8rem 0.8rem auto; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.45rem; }
 .field-overlay-title, .field-overlay-badge { border: 1px solid #9debd2a8; border-radius: 2rem; padding: 0.35rem 0.65rem; color: #eafff8; background: #0c191dcf; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.03em; text-shadow: 0 1px 3px #000; }
 .field-overlay-badge { color: #ffe6a4; border-color: #ffe6a499; }
+.field-overlay-class { flex-basis: 100%; width: fit-content; color: #eafff8; font-size: 0.65rem; text-shadow: 0 1px 3px #000, 0 0 5px #000; overflow-wrap: anywhere; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 @keyframes field-flow { to { stroke-dashoffset: -72; } }
 @keyframes field-rotate { to { transform: rotate(360deg); } }

@@ -11,8 +11,19 @@ const simulations: Record<string, { title: string; mode: string }> = {
 
 const fallback = { title: 'Motor', mode: 'generic' }
 
+function resolveSimulation(modelId: string) {
+  const exact = simulations[modelId]
+  if (exact) return exact
+
+  const normalized = modelId.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().replace(/[^a-z0-9]/g, '')
+  if (normalized.includes('passo') || normalized.includes('stepper')) return simulations.motor_passo
+  if (normalized.includes('inducao') || normalized.includes('induction')) return simulations.motor_inducao
+  if (normalized.includes('motorcc') || normalized.includes('brusheddc')) return simulations.motor_cc
+  return fallback
+}
+
 export function FieldSimulation({ motorClass, uncertain }: FieldSimulationProps) {
-  const simulation = simulations[motorClass] ?? fallback
+  const simulation = resolveSimulation(motorClass)
 
   return (
     <div className={`field-overlay field-overlay--${simulation.mode}`} aria-label="Simulação conceitual sobre a foto do motor">
@@ -69,6 +80,7 @@ export function FieldSimulation({ motorClass, uncertain }: FieldSimulationProps)
       <div className="field-overlay-label">
         <span className="field-overlay-title">{simulation.title} · padrão ilustrativo</span>
         <span className="field-overlay-badge">{uncertain ? 'CANDIDATO INCERTO' : 'CONCEITUAL · SEM ESCALA'}</span>
+        <span className="field-overlay-class">Classe da API: {motorClass}</span>
       </div>
       <span className="visually-hidden">
         Linhas conceituais sobre a foto. A câmera não mede o campo magnético nem calcula teslas.
