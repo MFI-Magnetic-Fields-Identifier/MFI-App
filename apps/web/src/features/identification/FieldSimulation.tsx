@@ -1,90 +1,92 @@
+import type { CSSProperties } from 'react'
+import type { MotorBounds } from './localMotorDetector'
+
 type FieldSimulationProps = {
   motorClass: string
+  bounds: MotorBounds
   uncertain: boolean
 }
 
-const simulations: Record<string, { title: string; mode: string }> = {
+const titles: Record<string, { title: string; mode: string }> = {
   motor_cc: { title: 'Motor CC', mode: 'dc' },
   motor_inducao: { title: 'Motor de indução', mode: 'induction' },
   motor_passo: { title: 'Motor de passo', mode: 'stepper' },
 }
 
-const fallback = { title: 'Motor', mode: 'generic' }
-
-function resolveSimulation(modelId: string) {
-  const exact = simulations[modelId]
-  if (exact) return exact
-
-  const normalized = modelId.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().replace(/[^a-z0-9]/g, '')
-  if (normalized.includes('passo') || normalized.includes('stepper')) return simulations.motor_passo
-  if (normalized.includes('inducao') || normalized.includes('induction')) return simulations.motor_inducao
-  if (normalized.includes('motorcc') || normalized.includes('brusheddc')) return simulations.motor_cc
-  return fallback
-}
-
-export function FieldSimulation({ motorClass, uncertain }: FieldSimulationProps) {
-  const simulation = resolveSimulation(motorClass)
+export function FieldSimulation({ motorClass, bounds, uncertain }: FieldSimulationProps) {
+  const simulation = titles[motorClass] ?? { title: 'Motor elétrico', mode: 'generic' }
+  const padX = bounds.width * 0.32
+  const padY = bounds.height * 0.32
+  const left = Math.max(0, bounds.x - padX)
+  const top = Math.max(0, bounds.y - padY)
+  const right = Math.min(1, bounds.x + bounds.width + padX)
+  const bottom = Math.min(1, bounds.y + bounds.height + padY)
+  const overlayStyle = {
+    left: `${left * 100}%`,
+    top: `${top * 100}%`,
+    width: `${(right - left) * 100}%`,
+    height: `${(bottom - top) * 100}%`,
+  } satisfies CSSProperties
 
   return (
-    <div className={`field-overlay field-overlay--${simulation.mode}`} aria-label="Simulação conceitual sobre a foto do motor">
+    <div className={`field-overlay field-overlay--${simulation.mode}`} style={overlayStyle} aria-label={`Campo conceitual acompanhado sobre ${simulation.title}`}>
       <svg className="field-overlay-lines" viewBox="0 0 520 320" preserveAspectRatio="none" aria-hidden="true">
         <defs>
-          <linearGradient id="field-glow" x1="0" x2="1">
-            <stop offset="0%" stopColor="#5cb3ff" />
-            <stop offset="50%" stopColor="#8af2d1" />
-            <stop offset="100%" stopColor="#c58cff" />
-          </linearGradient>
+          <radialGradient id="field-aura">
+            <stop offset="0%" stopColor="#9cfff0" stopOpacity="0.2" />
+            <stop offset="55%" stopColor="#72caff" stopOpacity="0.08" />
+            <stop offset="100%" stopColor="#72caff" stopOpacity="0" />
+          </radialGradient>
           <filter id="field-soft-glow" x="-50%" y="-50%" width="200%" height="200%">
             <feGaussianBlur stdDeviation="3" result="blur" />
             <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
           </filter>
         </defs>
-        <g className="field-lines" fill="none" stroke="url(#field-glow)" strokeLinecap="round" filter="url(#field-soft-glow)">
+        <ellipse className="field-aura" cx="260" cy="160" rx="226" ry="148" fill="url(#field-aura)" />
+        <g className="field-lines" fill="none" strokeLinecap="round" filter="url(#field-soft-glow)">
           {simulation.mode === 'dc' && (
             <>
-              <path className="field-line field-line--dc-outer" d="M105 160 C105 70 185 44 260 44 C335 44 415 70 415 160 C415 250 335 276 260 276 C185 276 105 250 105 160Z" />
-              <path className="field-line field-line--dc-inner" d="M145 160 C145 102 199 82 260 82 C321 82 375 102 375 160 C375 218 321 238 260 238 C199 238 145 218 145 160Z" />
-              <path className="field-line field-line--dc-axis" d="M115 160 H405" />
-              <path className="field-line field-line--dc-arrow" d="M388 151 L405 160 L388 169" />
+              <path className="field-line field-line--dc-outer" d="M75 160 C92 91 145 48 222 57 C300 22 400 64 438 143 C464 199 410 263 327 256 C238 292 133 265 92 213 C79 197 72 179 75 160Z" />
+              <path className="field-line field-line--dc-inner" d="M116 160 C132 111 171 84 224 88 C290 62 363 91 391 147 C407 181 371 217 316 211 C252 238 178 220 142 193 C125 181 116 170 116 160Z" />
+              <path className="field-line field-line--dc-axis" d="M112 160 C190 147 332 172 411 151" />
+              <path className="field-line field-line--dc-arrow" d="M394 143 L412 151 L396 163" />
+              <circle className="field-particle field-particle--one" r="4"><animateMotion dur="2.8s" repeatCount="indefinite" path="M116 160 C132 111 171 84 224 88 C290 62 363 91 391 147" /></circle>
+              <circle className="field-particle field-particle--two" r="3"><animateMotion dur="3.6s" repeatCount="indefinite" path="M75 160 C92 91 145 48 222 57 C300 22 400 64 438 143" /></circle>
             </>
           )}
           {simulation.mode === 'induction' && (
             <>
-              <ellipse className="field-line field-line--induction-ring" cx="260" cy="160" rx="154" ry="105" />
-              <ellipse className="field-line field-line--induction-ring field-line--induction-ring-inner" cx="260" cy="160" rx="105" ry="70" />
+              <path className="field-line field-line--induction-loop" d="M76 160 C88 89 160 41 260 50 C361 41 432 89 444 160 C432 231 361 279 260 270 C160 279 88 231 76 160Z" />
+              <path className="field-line field-line--induction-loop field-line--induction-inner" d="M125 160 C139 114 185 86 260 91 C336 86 381 114 395 160 C381 206 336 234 260 229 C185 234 139 206 125 160Z" />
               <g className="field-rotor">
-                <path className="field-line field-line--phase" d="M260 160 V58 M260 160 L348 211 M260 160 L172 211" />
-                <path className="field-line field-line--vector" d="M260 58 L252 75 M260 58 L268 75" />
+                <path className="field-line field-line--phase" d="M260 160 C290 124 329 109 374 104 M260 160 C307 177 339 200 360 235 M260 160 C225 194 187 211 143 216" />
+                <path className="field-line field-line--vector" d="M369 94 L378 104 L364 108" />
               </g>
-              <circle className="field-rotor-center" cx="260" cy="160" r="9" />
+              <circle className="field-rotor-center" cx="260" cy="160" r="8" />
             </>
           )}
           {simulation.mode === 'stepper' && (
             <>
-              <path className="field-line field-step field-step--top" d="M215 58 C226 100 239 117 260 126 C281 117 294 100 305 58" />
-              <path className="field-line field-step field-step--right" d="M362 115 C320 126 303 139 294 160 C303 181 320 194 362 205" />
-              <path className="field-line field-step field-step--bottom" d="M305 262 C294 220 281 203 260 194 C239 203 226 220 215 262" />
-              <path className="field-line field-step field-step--left" d="M158 205 C200 194 217 181 226 160 C217 139 200 126 158 115" />
-              <circle className="field-stepper-core" cx="260" cy="160" r="36" />
-              <path className="field-stepper-core-mark" d="M260 160 L260 137" />
+              <path className="field-line field-step field-step--top" d="M204 38 C215 83 235 111 260 121 C285 111 305 83 316 38 C295 75 281 88 260 91 C239 88 225 75 204 38Z" />
+              <path className="field-line field-step field-step--right" d="M482 104 C437 115 409 135 399 160 C409 185 437 205 482 216 C445 195 432 181 429 160 C432 139 445 125 482 104Z" />
+              <path className="field-line field-step field-step--bottom" d="M316 282 C305 237 285 209 260 199 C235 209 215 237 204 282 C225 245 239 232 260 229 C281 232 295 245 316 282Z" />
+              <path className="field-line field-step field-step--left" d="M38 216 C83 205 111 185 121 160 C111 135 83 115 38 104 C75 125 88 139 91 160 C88 181 75 195 38 216Z" />
+              <path className="field-line field-stepper-rotor" d="M260 160 L260 126 M260 160 L288 176 M260 160 L232 176" />
+              <circle className="field-stepper-core" cx="260" cy="160" r="32" />
             </>
           )}
           {simulation.mode === 'generic' && (
             <>
-              <ellipse className="field-line field-line--induction-ring" cx="260" cy="160" rx="154" ry="105" />
-              <path className="field-line field-line--dc-axis" d="M120 160 H400" />
+              <path className="field-line field-line--induction-loop" d="M76 160 C88 89 160 41 260 50 C361 41 432 89 444 160 C432 231 361 279 260 270 C160 279 88 231 76 160Z" />
+              <path className="field-line field-line--induction-loop field-line--induction-inner" d="M125 160 C139 114 185 86 260 91 C336 86 381 114 395 160 C381 206 336 234 260 229 C185 234 139 206 125 160Z" />
             </>
           )}
         </g>
       </svg>
       <div className="field-overlay-label">
-        <span className="field-overlay-title">{simulation.title} · padrão ilustrativo</span>
-        <span className="field-overlay-badge">{uncertain ? 'CANDIDATO INCERTO' : 'CONCEITUAL · SEM ESCALA'}</span>
-        <span className="field-overlay-class">Classe reconhecida: {motorClass}</span>
+        <span className="field-overlay-title">{simulation.title}</span>
+        <span className="field-overlay-badge">{uncertain ? 'DETECÇÃO PROVÁVEL' : 'CAMPO CONCEITUAL'}</span>
       </div>
-      <span className="visually-hidden">
-        Linhas conceituais sobre a foto. A câmera não mede o campo magnético nem calcula teslas.
-      </span>
     </div>
   )
 }

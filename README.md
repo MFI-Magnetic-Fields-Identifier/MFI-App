@@ -2,7 +2,7 @@
 
 O MFI é uma aplicação web que usa a câmera para identificar motores elétricos ao vivo, consultar suas características técnicas e exibir uma ilustração conceitual do campo sobre o vídeo.
 
-Durante a câmera ao vivo, o classificador analisa quadros periódicos e sugere candidatos. A API atual não localiza o motor no quadro nem fornece parâmetros físicos suficientes para calcular o campo magnético de cada unidade; o overlay permanece conceitual e centralizado.
+Durante a câmera ao vivo, um detector zero-shot no navegador localiza o motor e acompanha sua caixa de posição. O overlay se move e muda de tamanho junto com a detecção. A saída ainda não fornece geometria detalhada nem parâmetros físicos para calcular o campo magnético de cada unidade, então o desenho continua conceitual.
 
 ## Estado do projeto
 

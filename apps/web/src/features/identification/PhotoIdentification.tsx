@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { FieldSimulation } from './FieldSimulation'
-import { identifyMotorInFrame, localClassifierModelName, type LocalMotorPrediction } from './localMotorClassifier'
+import { detectMotorInFrame, localDetectorModelName, type LocalMotorDetection } from './localMotorDetector'
 
 type LiveStatus = 'idle' | 'loading-model' | 'analyzing' | 'identified' | 'unknown' | 'error'
 const scoreFormat = new Intl.NumberFormat('pt-BR', { style: 'percent', maximumFractionDigits: 1 })
-const frameIntervalMs = 1_500
+const frameIntervalMs = 1_250
 
 function makeVideoCanvas(video: HTMLVideoElement): HTMLCanvasElement {
   const scale = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight))
@@ -22,7 +22,8 @@ export function PhotoIdentification() {
   const [cameraError, setCameraError] = useState<string | null>(null)
   const [liveStatus, setLiveStatus] = useState<LiveStatus>('idle')
   const [liveError, setLiveError] = useState<string | null>(null)
-  const [prediction, setPrediction] = useState<LocalMotorPrediction | null>(null)
+  const [detection, setDetection] = useState<LocalMotorDetection | null>(null)
+  const [videoRatio, setVideoRatio] = useState(4 / 3)
   const videoRef = useRef<HTMLVideoElement>(null)
   const streamRef = useRef<MediaStream | null>(null)
 
@@ -35,6 +36,8 @@ export function PhotoIdentification() {
     let cancelled = false
     let timer = 0
     let modelLoaded = false
+    let previousDetection: LocalMotorDetection | null = null
+    let missedFrames = 0
 
     async function analyzeNextFrame() {
       const video = videoRef.current
@@ -47,11 +50,33 @@ export function PhotoIdentification() {
       setLiveStatus(modelLoaded ? 'analyzing' : 'loading-model')
       setLiveError(null)
       try {
-        const result = await identifyMotorInFrame(makeVideoCanvas(video))
+        const result = await detectMotorInFrame(makeVideoCanvas(video))
         if (cancelled) return
         modelLoaded = true
-        setPrediction(result)
-        setLiveStatus(result.motorClass ? 'identified' : 'unknown')
+        if (result) {
+          missedFrames = 0
+          const stabilized = previousDetection?.motorClass === result.motorClass
+            ? {
+                ...result,
+                bounds: {
+                  x: previousDetection.bounds.x * 0.35 + result.bounds.x * 0.65,
+                  y: previousDetection.bounds.y * 0.35 + result.bounds.y * 0.65,
+                  width: previousDetection.bounds.width * 0.35 + result.bounds.width * 0.65,
+                  height: previousDetection.bounds.height * 0.35 + result.bounds.height * 0.65,
+                },
+              }
+            : result
+          previousDetection = stabilized
+          setDetection(stabilized)
+          setLiveStatus('identified')
+        } else {
+          missedFrames += 1
+          if (missedFrames > 1) {
+            previousDetection = null
+            setDetection(null)
+          }
+          setLiveStatus('unknown')
+        }
       } catch (error) {
         if (!cancelled) {
           setLiveStatus('error')
@@ -72,7 +97,7 @@ export function PhotoIdentification() {
   async function startCamera() {
     setCameraError(null)
     setLiveError(null)
-    setPrediction(null)
+    setDetection(null)
     if (!navigator.mediaDevices?.getUserMedia) {
       setCameraError('A câmera requer HTTPS (ou localhost) e suporte do navegador.')
       return
@@ -85,6 +110,11 @@ export function PhotoIdentification() {
       streamRef.current = stream
       if (videoRef.current) {
         videoRef.current.srcObject = stream
+        videoRef.current.onloadedmetadata = () => {
+          if (videoRef.current?.videoHeight) {
+            setVideoRatio(videoRef.current.videoWidth / videoRef.current.videoHeight)
+          }
+        }
         await videoRef.current.play()
       }
       setLiveStatus('loading-model')
@@ -103,32 +133,32 @@ export function PhotoIdentification() {
     streamRef.current = null
     setCameraOpen(false)
     setLiveStatus('idle')
-    setPrediction(null)
+    setDetection(null)
     setLiveError(null)
   }
 
   const statusText: Record<LiveStatus, string> = {
     idle: 'Câmera desligada',
     'loading-model': 'Carregando modelo de IA no navegador…',
-    analyzing: 'IA analisando a imagem ao vivo…',
-    identified: 'Motor identificado ao vivo',
-    unknown: 'Nenhum motor reconhecido com segurança',
+    analyzing: 'Procurando o motor no vídeo…',
+    identified: 'Motor localizado e acompanhado',
+    unknown: 'Aponte a câmera para um motor',
     error: 'Erro ao executar a IA local',
   }
 
   return (
     <section className="identification" aria-labelledby="identification-heading">
       <h2 id="identification-heading">Identificação e campo ao vivo</h2>
-      <p className="camera-intro">A análise roda no navegador, sem enviar imagens para a API do projeto. Aponte a câmera e mantenha o motor no centro do retículo.</p>
+      <p className="camera-intro">O detector roda no navegador e acompanha a posição do motor no vídeo. Nenhuma imagem é enviada à API do projeto.</p>
 
-      <div className={`camera-stage${cameraOpen ? ' camera-active' : ''}`}>
+      <div className={`camera-stage${cameraOpen ? ' camera-active' : ''}`} style={{ aspectRatio: String(videoRatio) }}>
         <video ref={videoRef} autoPlay playsInline muted aria-label="Vídeo ao vivo da câmera" />
-        {cameraOpen && <div className="camera-reticle" aria-hidden="true"><span>Mantenha o motor centralizado</span></div>}
         {!cameraOpen && <p className="camera-placeholder">A câmera ao vivo aparecerá aqui</p>}
-        {cameraOpen && prediction?.motorClass && (
+        {cameraOpen && detection && (
           <FieldSimulation
-            motorClass={prediction.motorClass}
-            uncertain={prediction.score < 0.42}
+            motorClass={detection.motorClass}
+            bounds={detection.bounds}
+            uncertain={detection.score < 0.2}
           />
         )}
       </div>
@@ -145,14 +175,13 @@ export function PhotoIdentification() {
       {cameraOpen && liveStatus === 'loading-model' && (
         <p className="upload-feedback">O modelo é baixado uma vez e fica em cache no navegador. A primeira inicialização pode demorar.</p>
       )}
-      {prediction?.motorClass && (
+      {detection && (
         <div className="scan-result" aria-live="polite" aria-atomic="true">
-          <p className="prediction-status">{prediction.label}</p>
-          <p className="score-note">Compatibilidade zero-shot: {scoreFormat.format(prediction.score)} · não é uma probabilidade calibrada.</p>
-          <p className="score-note">Modelo: {localClassifierModelName}</p>
+          <p className="prediction-status">{detection.label}</p>
+          <p className="score-note">Correspondência visual: {scoreFormat.format(detection.score)} · pontuação zero-shot, não calibrada.</p>
+          <p className="score-note">Detector: {localDetectorModelName}</p>
         </div>
       )}
-      {prediction && !prediction.motorClass && <p className="prediction-status">{prediction.label}</p>}
     </section>
   )
 }
