@@ -24,23 +24,10 @@ npm.cmd run build
 
 Esse comando verifica os tipos TypeScript e gera a versão estática em `dist/`.
 
-## Identificar pela câmera
+## Identificação e simulação ao vivo
 
-Em outro PowerShell, na raiz do repositório, inicie a API. O exemplo usa o checkpoint sintético gerado na etapa 4.1:
+No frontend, clique em **Iniciar câmera e análise ao vivo** e permita o acesso à câmera. O modelo zero-shot é baixado do Hugging Face na primeira inicialização e roda localmente no navegador; os quadros da câmera não são enviados ao backend. Clique em **Parar câmera** para encerrar a análise.
 
-```powershell
-Set-Location .\ComputerVisionPython
-.\.venv\Scripts\python.exe -m alembic upgrade head
-$env:MFI_CHECKPOINT = (Resolve-Path .\models\demo-v1\best.pt).Path
-.\.venv\Scripts\python.exe -m uvicorn mfi_cv.api:app --host 127.0.0.1 --port 8000
-```
+O classificador compara cada quadro com descrições de motor CC com escovas, motor de indução, motor de passo e objetos que não são motores. Ele é pré-treinado e não usa o treinamento da API MFI. O resultado serve como reconhecimento geral, não identifica marca/modelo comercial e pode errar em motores fora de seu domínio de treino.
 
-No frontend, clique em **Abrir câmera**, centralize o motor no retículo e clique em **Capturar e analisar**. A captura é reduzida para no máximo 1280 pixels no maior lado e enviada como JPEG. A API recebe uma imagem estática por chamada.
-
-Após a previsão, a interface sobrepõe padrões ilustrativos distintos diretamente à foto capturada para as classes `motor_cc`, `motor_inducao` e `motor_passo`. O retículo ajuda a centralizar o motor para alinhar a ilustração. Como a API retorna uma classe, sem caixa de localização, geometria ou parâmetros eletromagnéticos do motor, as linhas aparecem na região central e representam apenas um padrão conceitual por classe. Duas fotos classificadas na mesma classe ainda terão o mesmo padrão. A visualização não tem escala e não representa uma leitura em teslas: a câmera classifica o motor, mas não mede seu campo magnético.
-
-O resultado mostra o estado da identificação, candidatos e, se o catálogo tiver o ID identificado, seus dados técnicos. Em caso de falha, reabra a câmera e faça uma nova captura.
-
-O Vite encaminha `/predict`, `/motors` e `/health` para `https://mfi-a5su.onrender.com` em desenvolvimento. Para usar uma API local, defina `$env:MFI_API_TARGET = 'http://127.0.0.1:8000'` antes de iniciar o Vite. Em produção, `vercel.json` encaminha esses mesmos caminhos para o Render sem expor chamadas cross-origin ao navegador. A câmera precisa de HTTPS em dispositivos móveis (localhost é permitido no próprio computador).
-
-Depois do deploy, abra `/health` no domínio da aplicação para conferir se a API está alcançável através do rewrite. O retorno deve ser `status: "ok"`, com `classifier_ready` e `catalog_ready` como `true`; caso contrário, confira o checkpoint `MFI_CHECKPOINT` e a conexão com o banco na API hospedada.
+O padrão conceitual correspondente aparece sobre o vídeo ao vivo, centralizado no retículo. O classificador retorna uma categoria, sem caixa de localização ou geometria para ancorar o overlay ao contorno do motor. Também não há dados eletromagnéticos para calcular um campo físico por unidade; a ilustração não tem escala nem representa teslas. A câmera requer HTTPS em dispositivos móveis (localhost é permitido no próprio computador).

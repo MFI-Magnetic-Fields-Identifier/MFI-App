@@ -81,9 +81,8 @@ h1 {
   background: radial-gradient(ellipse at center, #293e43, #101a1f 72%);
 }
 
-.camera-stage video, .captured-photo { display: none; width: 100%; height: 100%; object-fit: contain; }
+.camera-stage video { display: none; width: 100%; height: 100%; object-fit: contain; }
 .camera-stage.camera-active video { display: block; }
-.captured-photo { display: block; }
 .camera-placeholder { color: var(--muted); font-size: 0.9rem; }
 
 .camera-reticle {
@@ -120,6 +119,8 @@ h1 {
 .camera-controls button:disabled { cursor: wait; opacity: 0.65; }
 .camera-controls .secondary-button { color: inherit; background: #22373e; }
 .camera-controls :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.live-indicator { display: inline-flex; align-items: center; gap: 0.5rem; color: var(--muted); font-size: 0.85rem; }
+.live-indicator span { width: 0.55rem; height: 0.55rem; border-radius: 50%; background: #ff625f; box-shadow: 0 0 0.7rem #ff625f; animation: live-pulse 1.5s ease-in-out infinite; }
 .identified-motor { margin-top: 1.25rem; padding: 1rem; border: 1px solid var(--line); border-radius: 0.65rem; background: #122127; }
 .identified-motor h3 { margin: 0.4rem 0; font-size: 1.15rem; }
 .motor-line { color: var(--muted); font-size: 0.875rem; overflow-wrap: anywhere; }
@@ -160,8 +161,9 @@ h1 {
 @keyframes field-flow { to { stroke-dashoffset: -72; } }
 @keyframes field-rotate { to { transform: rotate(360deg); } }
 @keyframes field-step-pulse { 0%, 100% { opacity: 0.24; stroke-width: 2; } 35%, 65% { opacity: 1; stroke-width: 4; } }
+@keyframes live-pulse { 50% { opacity: 0.45; } }
 @media (prefers-reduced-motion: reduce) {
-  .field-line, .field-rotor, .field-step { animation: none; }
+  .field-line, .field-rotor, .field-step, .live-indicator span { animation: none; }
   .field-step { opacity: 0.7; }
 }
 

@@ -80,7 +80,7 @@ export function FieldSimulation({ motorClass, uncertain }: FieldSimulationProps)
       <div className="field-overlay-label">
         <span className="field-overlay-title">{simulation.title} · padrão ilustrativo</span>
         <span className="field-overlay-badge">{uncertain ? 'CANDIDATO INCERTO' : 'CONCEITUAL · SEM ESCALA'}</span>
-        <span className="field-overlay-class">Classe da API: {motorClass}</span>
+        <span className="field-overlay-class">Classe reconhecida: {motorClass}</span>
       </div>
       <span className="visually-hidden">
         Linhas conceituais sobre a foto. A câmera não mede o campo magnético nem calcula teslas.
