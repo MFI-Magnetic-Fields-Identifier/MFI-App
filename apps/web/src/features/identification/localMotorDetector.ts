@@ -1,9 +1,10 @@
 export type MotorBounds = { x: number; y: number; width: number; height: number }
 export type LocalMotorDetection = {
-  motorClass: 'motor_cc' | 'motor_inducao' | 'motor_passo'
+  motorClass: 'motor_cc' | 'motor_inducao' | 'motor_passo' | 'motor_desconhecido'
   label: string
   score: number
   bounds: MotorBounds
+  mask: { data: Uint8Array; width: number; height: number }
 }
 
 type PendingRequest = {
@@ -50,4 +51,4 @@ export async function detectMotorInFrame(canvas: HTMLCanvasElement): Promise<Loc
   return result
 }
 
-export const localDetectorModelName = 'OWL-ViT zero-shot (no navegador)'
+export const localDetectorModelName = 'OWL-ViT + SlimSAM (no navegador)'

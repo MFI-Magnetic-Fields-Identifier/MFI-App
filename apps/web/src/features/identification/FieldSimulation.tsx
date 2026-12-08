@@ -1,11 +1,14 @@
 import { useEffect, useRef } from 'react'
 import type { MotorBounds } from './localMotorDetector'
 
+type MotorMask = { data: Uint8Array; width: number; height: number }
 type FieldSimulationProps = {
   motorClass: string
   bounds: MotorBounds
+  mask: MotorMask
   uncertain: boolean
 }
+type EdgePoint = { x: number; y: number; nx: number; ny: number }
 
 const colors: Record<string, { glow: string; particle: string; speed: number }> = {
   motor_cc: { glow: '76, 190, 255', particle: '190, 240, 255', speed: 0.00034 },
@@ -13,19 +16,71 @@ const colors: Record<string, { glow: string; particle: string; speed: number }> 
   motor_passo: { glow: '255, 174, 93', particle: '255, 235, 180', speed: 0.00025 },
 }
 
-export function FieldSimulation({ motorClass, bounds, uncertain }: FieldSimulationProps) {
+export function FieldSimulation({ motorClass, bounds, mask, uncertain }: FieldSimulationProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const boundsRef = useRef(bounds)
   const uncertainRef = useRef(uncertain)
+  const maskCanvasRef = useRef<HTMLCanvasElement | null>(null)
+  const edgePointsRef = useRef<EdgePoint[]>([])
   boundsRef.current = bounds
   uncertainRef.current = uncertain
+
+  useEffect(() => {
+    const maskCanvas = document.createElement('canvas')
+    maskCanvas.width = mask.width
+    maskCanvas.height = mask.height
+    const maskContext = maskCanvas.getContext('2d')
+    if (!maskContext) return
+
+    const [red, green, blue] = (colors[motorClass]?.glow ?? '128, 170, 255').split(',').map(Number)
+    const imageData = maskContext.createImageData(mask.width, mask.height)
+    let totalX = 0
+    let totalY = 0
+    let pixelCount = 0
+    for (let y = 0; y < mask.height; y += 1) {
+      for (let x = 0; x < mask.width; x += 1) {
+        const pixel = y * mask.width + x
+        const offset = pixel * 4
+        const alpha = mask.data[pixel]
+        imageData.data[offset] = red
+        imageData.data[offset + 1] = green
+        imageData.data[offset + 2] = blue
+        imageData.data[offset + 3] = alpha
+        if (alpha) {
+          totalX += x
+          totalY += y
+          pixelCount += 1
+        }
+      }
+    }
+    maskContext.putImageData(imageData, 0, 0)
+    maskCanvasRef.current = maskCanvas
+
+    const centerX = pixelCount ? totalX / pixelCount : mask.width / 2
+    const centerY = pixelCount ? totalY / pixelCount : mask.height / 2
+    const boundary: Array<{ x: number; y: number }> = []
+    for (let y = 1; y < mask.height - 1; y += 1) {
+      for (let x = 1; x < mask.width - 1; x += 1) {
+        const pixel = y * mask.width + x
+        if (!mask.data[pixel]) continue
+        if (mask.data[pixel - 1] && mask.data[pixel + 1] && mask.data[pixel - mask.width] && mask.data[pixel + mask.width]) continue
+        boundary.push({ x, y })
+      }
+    }
+    const sampleStep = Math.max(1, Math.ceil(boundary.length / 420))
+    edgePointsRef.current = boundary.filter((_, index) => index % sampleStep === 0).map(({ x, y }) => {
+      const nx = x - centerX
+      const ny = y - centerY
+      const length = Math.hypot(nx, ny) || 1
+      return { x: x / mask.width, y: y / mask.height, nx: nx / length, ny: ny / length }
+    })
+  }, [mask, motorClass])
 
   useEffect(() => {
     const canvas = canvasRef.current
     const context = canvas?.getContext('2d')
     if (!canvas || !context) return
     const palette = colors[motorClass] ?? { glow: '128, 170, 255', particle: '221, 233, 255', speed: 0.0004 }
-
     let animationFrame = 0
     const startTime = performance.now()
     const pixelRatio = Math.min(window.devicePixelRatio || 1, 2)
@@ -39,67 +94,62 @@ export function FieldSimulation({ motorClass, bounds, uncertain }: FieldSimulati
       }
       context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0)
     }
-
     const draw = (now: number) => {
       resize()
       const width = canvas.clientWidth
       const height = canvas.clientHeight
       context.clearRect(0, 0, width, height)
+      const opacity = uncertainRef.current ? 0.5 : 0.82
+      const maskCanvas = maskCanvasRef.current
 
-      const currentBounds = boundsRef.current
-      const centerX = (currentBounds.x + currentBounds.width / 2) * width
-      const centerY = (currentBounds.y + currentBounds.height / 2) * height
-      const motorWidth = currentBounds.width * width
-      const motorHeight = currentBounds.height * height
+      if (maskCanvas) {
+        // Blur the segmented silhouette, then subtract the solid mask. This
+        // leaves a soft corona outside the actual motor edge.
+        context.save()
+        context.filter = 'blur(22px)'
+        context.globalAlpha = 0.78 * opacity
+        context.drawImage(maskCanvas, 0, 0, width, height)
+        context.filter = 'blur(8px)'
+        context.globalAlpha = 0.52 * opacity
+        context.drawImage(maskCanvas, 0, 0, width, height)
+        context.filter = 'none'
+        context.globalCompositeOperation = 'destination-out'
+        context.globalAlpha = 1
+        context.drawImage(maskCanvas, 0, 0, width, height)
+        context.globalCompositeOperation = 'source-over'
+        context.restore()
+      }
+
+      // Small luminous particles move outward from sampled points on the
+      // segmented contour, so the field wraps the object's real silhouette.
+      const points = edgePointsRef.current
       const elapsed = now - startTime
-      const opacity = uncertainRef.current ? 0.48 : 0.78
-
-      // A soft magnetic corona spreads out from the detected motor instead of
-      // drawing a diagram on top of it.
-      context.save()
-      context.translate(centerX, centerY)
-      context.scale(Math.max(motorWidth, 28), Math.max(motorHeight, 28))
-      const corona = context.createRadialGradient(0, 0, 0.48, 0, 0, 2.25)
-      corona.addColorStop(0, `rgba(${palette.glow}, 0)`)
-      corona.addColorStop(0.48, `rgba(${palette.glow}, ${0.035 * opacity})`)
-      corona.addColorStop(0.78, `rgba(${palette.glow}, ${0.13 * opacity})`)
-      corona.addColorStop(1, `rgba(${palette.glow}, 0)`)
-      context.fillStyle = corona
-      context.beginPath()
-      context.arc(0, 0, 2.25, 0, Math.PI * 2)
-      context.fill()
-      context.restore()
-
-      // Glowing particles orbit the motor at several distances, giving the
-      // field movement and depth without a box or fixed set of SVG lines.
-      const layers = [
-        { count: 22, x: 0.68, y: 0.9, radius: 1.5 },
-        { count: 30, x: 1.08, y: 1.35, radius: 1.9 },
-        { count: 38, x: 1.52, y: 1.9, radius: 2.2 },
-      ]
-      layers.forEach((layer, layerIndex) => {
-        for (let index = 0; index < layer.count; index += 1) {
-          const seed = index * 2.399 + layerIndex * 0.71
-          const direction = layerIndex % 2 === 0 ? 1 : -1
-          const angle = seed + elapsed * palette.speed * direction
-          const ripple = 1 + Math.sin(angle * 3 + elapsed * 0.001 + layerIndex) * 0.055
-          const x = centerX + Math.cos(angle) * motorWidth * layer.x * ripple
-          const y = centerY + Math.sin(angle) * motorHeight * layer.y * ripple
-          const flicker = 0.42 + (Math.sin(elapsed * 0.003 + seed) + 1) * 0.29
-          const radius = layer.radius * (0.72 + flicker * 0.55)
-
-          context.beginPath()
-          context.fillStyle = `rgba(${palette.particle}, ${flicker * opacity})`
-          context.shadowColor = `rgba(${palette.glow}, ${opacity})`
-          context.shadowBlur = radius * 5
-          context.arc(x, y, radius, 0, Math.PI * 2)
-          context.fill()
-        }
-      })
+      const bounds = boundsRef.current
+      const motorWidth = bounds.width * width
+      const motorHeight = bounds.height * height
+      const particleCount = Math.min(110, points.length)
+      context.shadowColor = `rgba(${palette.glow}, ${opacity})`
+      context.shadowBlur = 16
+      for (let index = 0; index < particleCount; index += 1) {
+        const pointIndex = (index * 37 + Math.floor(elapsed * palette.speed * 12)) % points.length
+        const point = points[pointIndex]
+        const phase = elapsed * palette.speed + index * 0.63
+        const distance = 4 + (index % 5) * 4 + Math.sin(phase * 2) * 2.5
+        const flicker = 0.38 + (Math.sin(elapsed * 0.003 + index) + 1) * 0.3
+        context.beginPath()
+        context.fillStyle = `rgba(${palette.particle}, ${flicker * opacity})`
+        context.arc(
+          point.x * width + point.nx * distance * Math.min(1, motorWidth / 160),
+          point.y * height + point.ny * distance * Math.min(1, motorHeight / 100),
+          1.3 + flicker * 1.2,
+          0,
+          Math.PI * 2,
+        )
+        context.fill()
+      }
       context.shadowBlur = 0
       animationFrame = window.requestAnimationFrame(draw)
     }
-
     const observer = new ResizeObserver(resize)
     observer.observe(canvas)
     animationFrame = window.requestAnimationFrame(draw)
@@ -109,12 +159,5 @@ export function FieldSimulation({ motorClass, bounds, uncertain }: FieldSimulati
     }
   }, [motorClass])
 
-  return (
-    <canvas
-      ref={canvasRef}
-      className="field-effect"
-      role="img"
-      aria-label="Efeito conceitual do campo magnético ao redor do motor identificado"
-    />
-  )
+  return <canvas ref={canvasRef} className="field-effect" role="img" aria-label="Efeito conceitual do campo magnético acompanhando o contorno do motor" />
 }

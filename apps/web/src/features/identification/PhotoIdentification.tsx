@@ -150,7 +150,7 @@ export function PhotoIdentification() {
   return (
     <section className="identification" aria-labelledby="identification-heading">
       <h2 id="identification-heading">Identificação e campo ao vivo</h2>
-      <p className="camera-intro">O detector acompanha o motor no vídeo ao vivo. A inferência roda em segundo plano no navegador; as imagens não são enviadas à API.</p>
+      <p className="camera-intro">A IA acompanha o contorno do motor no vídeo ao vivo. A inferência roda em segundo plano no navegador; as imagens não são enviadas à API.</p>
 
       <div className={`camera-stage${cameraOpen ? ' camera-active' : ''}`} style={{ aspectRatio: String(videoRatio) }}>
         <video ref={videoRef} autoPlay playsInline muted aria-label="Vídeo ao vivo da câmera" />
@@ -159,7 +159,8 @@ export function PhotoIdentification() {
           <FieldSimulation
             motorClass={detection.motorClass}
             bounds={detection.bounds}
-            uncertain={detection.score < 0.2}
+            mask={detection.mask}
+            uncertain={detection.score < 0.45}
           />
         )}
       </div>

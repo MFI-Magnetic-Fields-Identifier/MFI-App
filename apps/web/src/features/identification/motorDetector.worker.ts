@@ -1,11 +1,12 @@
-import { pipeline } from '@huggingface/transformers'
+import { AutoProcessor, RawImage, SamModel, pipeline } from '@huggingface/transformers'
 import type { LocalMotorDetection } from './localMotorDetector'
 
 const modelId = 'Xenova/owlvit-base-patch32'
 const labels = [
-  { prompt: 'a brushed DC electric motor', kind: 'motor_cc', name: 'Motor CC com escovas' },
-  { prompt: 'an AC induction motor', kind: 'motor_inducao', name: 'Motor de indução' },
-  { prompt: 'a stepper motor', kind: 'motor_passo', name: 'Motor de passo' },
+  { prompt: 'a three phase AC induction motor with a cooling fan and ribbed metal housing', kind: 'motor_inducao', name: 'Motor de indução trifásico' },
+  { prompt: 'an industrial AC electric motor with cooling fins and an external fan', kind: 'motor_inducao', name: 'Motor de indução' },
+  { prompt: 'a brushed DC motor with visible brushes and a commutator', kind: 'motor_cc', name: 'Motor CC com escovas' },
+  { prompt: 'a stepper motor with a compact square metal housing and shaft', kind: 'motor_passo', name: 'Motor de passo' },
 ] as const
 
 type DetectionOutput = {
@@ -18,14 +19,22 @@ type ObjectDetector = (
   candidateLabels: string[],
   options: { top_k: number; threshold: number },
 ) => Promise<DetectionOutput[]>
+type MaskTensor = { dims: number[]; data: ArrayLike<number> }
+type SamInputs = { original_sizes: [number, number][]; reshaped_input_sizes: [number, number][]; [key: string]: unknown }
+type SamProcessor = ((image: RawImage, options: { input_boxes: number[][][] }) => Promise<SamInputs>) & {
+  post_process_masks: (masks: MaskTensor, originalSizes: [number, number][], reshapedSizes: [number, number][], options: { binarize: boolean }) => Promise<MaskTensor[]>
+}
+type SamRunner = (inputs: SamInputs) => Promise<{ pred_masks: MaskTensor; iou_scores: MaskTensor }>
+type Segmenter = { processor: SamProcessor; model: SamRunner }
 type WorkerMessage = { id: number; frame: ImageBitmap }
 
 const workerScope = self as unknown as {
   addEventListener: (type: string, listener: (event: Event) => void) => void
-  postMessage: (message: unknown) => void
+  postMessage: (message: unknown, transfer?: Transferable[]) => void
 }
 
 let detectorPromise: Promise<ObjectDetector> | null = null
+let segmenterPromise: Promise<Segmenter> | null = null
 
 async function createDetector(): Promise<ObjectDetector> {
   if (typeof navigator !== 'undefined' && 'gpu' in navigator) {
@@ -36,6 +45,59 @@ async function createDetector(): Promise<ObjectDetector> {
     }
   }
   return await pipeline('zero-shot-object-detection', modelId, { dtype: 'q8' }) as unknown as ObjectDetector
+}
+
+async function createSegmenter(): Promise<Segmenter> {
+  const modelId = 'Xenova/slimsam-77-uniform'
+  const processor = await AutoProcessor.from_pretrained(modelId) as unknown as SamProcessor
+  let model: SamRunner
+  if (typeof navigator !== 'undefined' && 'gpu' in navigator) {
+    try {
+      model = await SamModel.from_pretrained(modelId, { device: 'webgpu', dtype: 'q8' }) as unknown as SamRunner
+    } catch {
+      model = await SamModel.from_pretrained(modelId, { dtype: 'q8' }) as unknown as SamRunner
+    }
+  } else {
+    model = await SamModel.from_pretrained(modelId, { dtype: 'q8' }) as unknown as SamRunner
+  }
+  return { processor, model }
+}
+
+function getSegmenter(): Promise<Segmenter> {
+  segmenterPromise ??= createSegmenter().catch((error: unknown) => {
+    segmenterPromise = null
+    throw error
+  })
+  return segmenterPromise
+}
+
+async function segmentMotor(canvas: OffscreenCanvas, box: DetectionOutput['box']): Promise<{ data: Uint8Array; width: number; height: number }> {
+  const { processor, model } = await getSegmenter()
+  const image = RawImage.fromCanvas(canvas)
+  const inputs = await processor(image, { input_boxes: [[[box.xmin, box.ymin, box.xmax, box.ymax]]] })
+  const output = await model(inputs)
+  const masks = await processor.post_process_masks(output.pred_masks, inputs.original_sizes, inputs.reshaped_input_sizes, { binarize: true })
+  const mask = masks[0]
+  const [batch, candidates, sourceHeight, sourceWidth] = mask.dims
+  const scoreData = output.iou_scores.data
+  const scoreOffset = scoreData.length >= candidates ? scoreData.length - candidates : 0
+  let selected = 0
+  for (let i = 1; i < candidates; i += 1) {
+    if (scoreData[scoreOffset + i] > scoreData[scoreOffset + selected]) selected = i
+  }
+  const targetWidth = Math.min(320, sourceWidth)
+  const targetHeight = Math.max(1, Math.round(sourceHeight * targetWidth / sourceWidth))
+  const data = new Uint8Array(targetWidth * targetHeight)
+  const channelSize = sourceWidth * sourceHeight
+  const channelOffset = (batch - 1) * candidates * channelSize + selected * channelSize
+  for (let y = 0; y < targetHeight; y += 1) {
+    const sourceY = Math.min(sourceHeight - 1, Math.floor(y * sourceHeight / targetHeight))
+    for (let x = 0; x < targetWidth; x += 1) {
+      const sourceX = Math.min(sourceWidth - 1, Math.floor(x * sourceWidth / targetWidth))
+      data[y * targetWidth + x] = mask.data[channelOffset + sourceY * sourceWidth + sourceX] > 0 ? 255 : 0
+    }
+  }
+  return { data, width: targetWidth, height: targetHeight }
 }
 
 function getDetector(): Promise<ObjectDetector> {
@@ -53,7 +115,7 @@ async function detect(frame: ImageBitmap): Promise<LocalMotorDetection | null> {
   context.drawImage(frame, 0, 0)
 
   const detector = await getDetector()
-  const detections = await detector(canvas, labels.map((item) => item.prompt), { top_k: 8, threshold: 0.08 })
+  const detections = await detector(canvas, labels.map((item) => item.prompt), { top_k: labels.length, threshold: 0.08 })
   const best = detections
     .filter((item) => item.score >= 0.12 && item.box.xmax > item.box.xmin && item.box.ymax > item.box.ymin)
     .sort((a, b) => b.score - a.score)[0]
@@ -66,18 +128,24 @@ async function detect(frame: ImageBitmap): Promise<LocalMotorDetection | null> {
   const y2 = Math.max(y1, Math.min(1, best.box.ymax / canvas.height))
   if (x2 - x1 < 0.04 || y2 - y1 < 0.04) return null
 
+  const mask = await segmentMotor(canvas, best.box)
+  const classConfirmed = best.score >= 0.45
   return {
-    motorClass: match.kind,
-    label: match.name,
+    motorClass: classConfirmed ? match.kind : 'motor_desconhecido',
+    label: classConfirmed ? match.name : 'Motor elétrico (tipo não confirmado)',
     score: best.score,
     bounds: { x: x1, y: y1, width: x2 - x1, height: y2 - y1 },
+    mask,
   }
 }
 
 workerScope.addEventListener('message', (event) => {
   const { id, frame } = (event as MessageEvent<WorkerMessage>).data
   void detect(frame)
-    .then((result) => workerScope.postMessage({ id, result }))
+    .then((result) => {
+      const maskData = result?.mask.data
+      workerScope.postMessage({ id, result }, maskData ? [maskData.buffer] : [])
+    })
     .catch((error: unknown) => workerScope.postMessage({
       id,
       error: error instanceof Error ? error.message : 'Falha no detector local.',
