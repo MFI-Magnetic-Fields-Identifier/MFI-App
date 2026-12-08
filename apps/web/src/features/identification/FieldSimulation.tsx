@@ -4,6 +4,7 @@ import type { MotorBounds } from './localMotorDetector'
 type FieldSimulationProps = {
   motorClass: string
   bounds: MotorBounds
+  videoRatio: number
   uncertain: boolean
 }
 
@@ -13,10 +14,11 @@ const titles: Record<string, { title: string; mode: string }> = {
   motor_passo: { title: 'Motor de passo', mode: 'stepper' },
 }
 
-export function FieldSimulation({ motorClass, bounds, uncertain }: FieldSimulationProps) {
+export function FieldSimulation({ motorClass, bounds, videoRatio, uncertain }: FieldSimulationProps) {
   const simulation = titles[motorClass] ?? { title: 'Motor elétrico', mode: 'generic' }
-  const padX = bounds.width * 0.32
-  const padY = bounds.height * 0.32
+  // Keep the field margin uniform in screen pixels, even for portrait motors.
+  const padY = bounds.height * 0.22
+  const padX = padY / videoRatio
   const left = Math.max(0, bounds.x - padX)
   const top = Math.max(0, bounds.y - padY)
   const right = Math.min(1, bounds.x + bounds.width + padX)
@@ -30,7 +32,7 @@ export function FieldSimulation({ motorClass, bounds, uncertain }: FieldSimulati
 
   return (
     <div className={`field-overlay field-overlay--${simulation.mode}`} style={overlayStyle} aria-label={`Campo conceitual acompanhado sobre ${simulation.title}`}>
-      <svg className="field-overlay-lines" viewBox="0 0 520 320" preserveAspectRatio="none" aria-hidden="true">
+      <svg className="field-overlay-lines" viewBox="0 0 520 320" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
         <defs>
           <radialGradient id="field-aura">
             <stop offset="0%" stopColor="#9cfff0" stopOpacity="0.2" />
@@ -83,10 +85,9 @@ export function FieldSimulation({ motorClass, bounds, uncertain }: FieldSimulati
           )}
         </g>
       </svg>
-      <div className="field-overlay-label">
-        <span className="field-overlay-title">{simulation.title}</span>
-        <span className="field-overlay-badge">{uncertain ? 'DETECÇÃO PROVÁVEL' : 'CAMPO CONCEITUAL'}</span>
-      </div>
+      <span className="visually-hidden">
+        Ilustração conceitual do campo associada à detecção de {simulation.title}{uncertain ? ' provável' : ''}.
+      </span>
     </div>
   )
 }

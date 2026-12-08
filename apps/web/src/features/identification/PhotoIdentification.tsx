@@ -4,7 +4,6 @@ import { detectMotorInFrame, localDetectorModelName, type LocalMotorDetection } 
 
 type LiveStatus = 'idle' | 'loading-model' | 'analyzing' | 'identified' | 'unknown' | 'error'
 const scoreFormat = new Intl.NumberFormat('pt-BR', { style: 'percent', maximumFractionDigits: 1 })
-const frameIntervalMs = 1_250
 
 function makeVideoCanvas(video: HTMLVideoElement): HTMLCanvasElement {
   const scale = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight))
@@ -59,10 +58,10 @@ export function PhotoIdentification() {
             ? {
                 ...result,
                 bounds: {
-                  x: previousDetection.bounds.x * 0.35 + result.bounds.x * 0.65,
-                  y: previousDetection.bounds.y * 0.35 + result.bounds.y * 0.65,
-                  width: previousDetection.bounds.width * 0.35 + result.bounds.width * 0.65,
-                  height: previousDetection.bounds.height * 0.35 + result.bounds.height * 0.65,
+                  x: previousDetection.bounds.x * 0.2 + result.bounds.x * 0.8,
+                  y: previousDetection.bounds.y * 0.2 + result.bounds.y * 0.8,
+                  width: previousDetection.bounds.width * 0.2 + result.bounds.width * 0.8,
+                  height: previousDetection.bounds.height * 0.2 + result.bounds.height * 0.8,
                 },
               }
             : result
@@ -83,7 +82,9 @@ export function PhotoIdentification() {
           setLiveError(error instanceof Error ? error.message : 'Não foi possível carregar ou executar a IA local.')
         }
       } finally {
-        if (!cancelled) timer = window.setTimeout(analyzeNextFrame, frameIntervalMs)
+        // The detector already limits work to one frame at a time. Start the next
+        // inference immediately so the overlay follows movement as quickly as the model allows.
+        if (!cancelled) timer = window.setTimeout(analyzeNextFrame, 0)
       }
     }
 
@@ -149,7 +150,7 @@ export function PhotoIdentification() {
   return (
     <section className="identification" aria-labelledby="identification-heading">
       <h2 id="identification-heading">Identificação e campo ao vivo</h2>
-      <p className="camera-intro">O detector roda no navegador e acompanha a posição do motor no vídeo. Nenhuma imagem é enviada à API do projeto.</p>
+      <p className="camera-intro">O detector acompanha o motor no vídeo ao vivo. A inferência roda em segundo plano no navegador; as imagens não são enviadas à API.</p>
 
       <div className={`camera-stage${cameraOpen ? ' camera-active' : ''}`} style={{ aspectRatio: String(videoRatio) }}>
         <video ref={videoRef} autoPlay playsInline muted aria-label="Vídeo ao vivo da câmera" />
@@ -158,6 +159,7 @@ export function PhotoIdentification() {
           <FieldSimulation
             motorClass={detection.motorClass}
             bounds={detection.bounds}
+            videoRatio={videoRatio}
             uncertain={detection.score < 0.2}
           />
         )}
