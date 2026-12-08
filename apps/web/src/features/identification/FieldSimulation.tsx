@@ -58,6 +58,11 @@ export function FieldSimulation({ motorClass, bounds, mask, uncertain }: FieldSi
         }
       }
     }
+    if (pixelCount < 24 || pixelCount > mask.width * mask.height * 0.92) {
+      maskCanvasRef.current = null
+      edgePointsRef.current = []
+      return
+    }
     maskContext.putImageData(imageData, 0, 0)
     maskCanvasRef.current = maskCanvas
 
@@ -123,6 +128,27 @@ export function FieldSimulation({ motorClass, bounds, mask, uncertain }: FieldSi
         context.drawImage(maskCanvas, 0, 0, width, height)
         context.globalCompositeOperation = 'source-over'
         context.restore()
+      } else {
+        // Show a visible field immediately while SlimSAM prepares the precise
+        // silhouette mask, or if the mask is unavailable on this device.
+        const bounds = boundsRef.current
+        const centerX = (bounds.x + bounds.width / 2) * width
+        const centerY = (bounds.y + bounds.height / 2) * height
+        const radiusX = Math.max(22, bounds.width * width * 0.76)
+        const radiusY = Math.max(22, bounds.height * height * 0.78)
+        context.save()
+        context.translate(centerX, centerY)
+        context.scale(radiusX, radiusY)
+        const halo = context.createRadialGradient(0, 0, 0.92, 0, 0, 1.3)
+        halo.addColorStop(0, `rgba(${palette.glow}, 0)`)
+        halo.addColorStop(0.55, `rgba(${palette.glow}, ${0.08 * opacity})`)
+        halo.addColorStop(0.86, `rgba(${palette.glow}, ${0.24 * opacity})`)
+        halo.addColorStop(1, `rgba(${palette.glow}, 0)`)
+        context.fillStyle = halo
+        context.beginPath()
+        context.arc(0, 0, 1.3, 0, Math.PI * 2)
+        context.fill()
+        context.restore()
       }
 
       // Small luminous particles move outward from sampled points on the
@@ -130,26 +156,31 @@ export function FieldSimulation({ motorClass, bounds, mask, uncertain }: FieldSi
       const points = edgePointsRef.current
       const elapsed = now - startTime
       const bounds = boundsRef.current
-      const motorWidth = bounds.width * width
-      const motorHeight = bounds.height * height
-      const particleCount = Math.min(110, points.length)
+      const particleCount = points.length ? Math.min(110, points.length) : 48
       context.shadowColor = `rgba(${palette.glow}, ${opacity})`
       context.shadowBlur = 16
       for (let index = 0; index < particleCount; index += 1) {
-        const pointIndex = (index * 37 + Math.floor(elapsed * palette.speed * 12)) % points.length
-        const point = points[pointIndex]
         const phase = elapsed * palette.speed + index * 0.63
-        const distance = 4 + (index % 5) * 4 + Math.sin(phase * 2) * 2.5
         const flicker = 0.38 + (Math.sin(elapsed * 0.003 + index) + 1) * 0.3
+        let x: number
+        let y: number
+        if (points.length) {
+          const pointIndex = (index * 37 + Math.floor(elapsed * palette.speed * 12)) % points.length
+          const point = points[pointIndex]
+          const distance = 5 + (index % 5) * 4 + Math.sin(phase * 2) * 2.5
+          x = point.x * width + point.nx * distance
+          y = point.y * height + point.ny * distance
+        } else {
+          const bounds = boundsRef.current
+          const centerX = (bounds.x + bounds.width / 2) * width
+          const centerY = (bounds.y + bounds.height / 2) * height
+          const angle = index * Math.PI * 2 / particleCount + elapsed * palette.speed
+          x = centerX + Math.cos(angle) * bounds.width * width * 0.78
+          y = centerY + Math.sin(angle) * bounds.height * height * 0.8
+        }
         context.beginPath()
         context.fillStyle = `rgba(${palette.particle}, ${flicker * opacity})`
-        context.arc(
-          point.x * width + point.nx * distance * Math.min(1, motorWidth / 160),
-          point.y * height + point.ny * distance * Math.min(1, motorHeight / 100),
-          1.3 + flicker * 1.2,
-          0,
-          Math.PI * 2,
-        )
+        context.arc(x, y, 1.3 + flicker * 1.2, 0, Math.PI * 2)
         context.fill()
       }
       context.shadowBlur = 0
