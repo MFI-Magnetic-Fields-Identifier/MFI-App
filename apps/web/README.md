@@ -1,6 +1,6 @@
-# MFI — Seleção e identificação de motores
+# MFI — Identificação de motores pela câmera
 
-A tela usa o catálogo JSON em `src/profiles.json`. Os perfis monofásico e trifásico contêm valores ilustrativos de frequência, fases e polos.
+A interface usa a câmera para capturar e identificar um motor. Não oferece escolha de perfil nem upload de fotos.
 
 ## Executar no Windows PowerShell
 
@@ -12,7 +12,7 @@ npm.cmd ci
 npm.cmd run dev -- --host 127.0.0.1
 ```
 
-Abra a URL local mostrada pelo Vite. Com a API Python desligada, alterne entre os perfis. O cartão de detalhes deve atualizar de 1 fase e 4 polos para 3 fases e 6 polos. Também é possível selecionar com Tab e as setas do teclado.
+Abra a URL local mostrada pelo Vite e permita o acesso à câmera.
 
 ## Verificar a compilação
 
@@ -24,7 +24,7 @@ npm.cmd run build
 
 Esse comando verifica os tipos TypeScript e gera a versão estática em `dist/`.
 
-## Identificar pela câmera ou por foto
+## Identificar pela câmera
 
 Em outro PowerShell, na raiz do repositório, inicie a API. O exemplo usa o checkpoint sintético gerado na etapa 4.1:
 
@@ -35,11 +35,11 @@ $env:MFI_CHECKPOINT = (Resolve-Path .\models\demo-v1\best.pt).Path
 .\.venv\Scripts\python.exe -m uvicorn mfi_cv.api:app --host 127.0.0.1 --port 8000
 ```
 
-No frontend, clique em **Abrir câmera**, enquadre o motor e clique em **Capturar imagem**; então clique em **Analisar motor**. Também é possível escolher um JPEG, PNG ou WebP de até 8 MiB. A captura é reduzida para no máximo 1920 pixels no maior lado e enviada como JPEG. A API recebe uma imagem estática por chamada: não há classificação contínua de vídeo.
+No frontend, clique em **Abrir câmera**, centralize o motor no retículo e clique em **Capturar e analisar**. A captura é reduzida para no máximo 1280 pixels no maior lado e enviada como JPEG. A API recebe uma imagem estática por chamada.
 
-Após a previsão, a interface consulta `GET /motors/{model_id}` para buscar fabricante e especificações do melhor candidato, quando o status não é `unknown`. Em `needs_confirmation`, o item é exibido como candidato para revisão, não como identificação confirmada. O resultado mostra uma animação didática diferente para cada classe (`motor_cc`, `motor_inducao` e `motor_passo`). A animação é conceitual, sem escala e não representa uma leitura em teslas: a câmera classifica o motor, mas não mede seu campo magnético.
+Após a previsão, a interface sobrepõe linhas animadas diretamente à foto capturada, variando conforme a classe candidata (`motor_cc`, `motor_inducao` e `motor_passo`). O retículo ajuda a centralizar o motor para alinhar a ilustração. Como a API retorna uma classe, sem uma caixa de localização do objeto, as linhas aparecem na região central da foto. A visualização é conceitual, sem escala, e não representa uma leitura em teslas: a câmera classifica o motor, mas não mede seu campo magnético.
 
-Para verificar a integração com dados sintéticos, capture ou escolha uma imagem de `ComputerVisionPython/dataset/raw/`. A tela deve mostrar o estado da identificação, candidatos `demo-*` e, se o catálogo tiver o ID candidato, seus dados técnicos. Para verificar indisponibilidade, pare a API e envie novamente. A seleção manual deve continuar funcionando.
+O resultado mostra o estado da identificação, candidatos e, se o catálogo tiver o ID identificado, seus dados técnicos. Em caso de falha, reabra a câmera e faça uma nova captura.
 
 O Vite encaminha `/predict`, `/motors` e `/health` para `https://mfi-a5su.onrender.com` em desenvolvimento. Para usar uma API local, defina `$env:MFI_API_TARGET = 'http://127.0.0.1:8000'` antes de iniciar o Vite. Em produção, `vercel.json` encaminha esses mesmos caminhos para o Render sem expor chamadas cross-origin ao navegador. A câmera precisa de HTTPS em dispositivos móveis (localhost é permitido no próprio computador).
 
