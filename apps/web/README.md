@@ -37,7 +37,7 @@ $env:MFI_CHECKPOINT = (Resolve-Path .\models\demo-v1\best.pt).Path
 
 No frontend, clique em **Abrir câmera**, centralize o motor no retículo e clique em **Capturar e analisar**. A captura é reduzida para no máximo 1280 pixels no maior lado e enviada como JPEG. A API recebe uma imagem estática por chamada.
 
-Após a previsão, a interface sobrepõe linhas animadas diretamente à foto capturada, variando conforme a classe candidata (`motor_cc`, `motor_inducao` e `motor_passo`). O retículo ajuda a centralizar o motor para alinhar a ilustração. Como a API retorna uma classe, sem uma caixa de localização do objeto, as linhas aparecem na região central da foto. A visualização é conceitual, sem escala, e não representa uma leitura em teslas: a câmera classifica o motor, mas não mede seu campo magnético.
+Após a previsão, a interface sobrepõe padrões ilustrativos distintos diretamente à foto capturada para as classes `motor_cc`, `motor_inducao` e `motor_passo`. O retículo ajuda a centralizar o motor para alinhar a ilustração. Como a API retorna uma classe, sem caixa de localização, geometria ou parâmetros eletromagnéticos do motor, as linhas aparecem na região central e representam apenas um padrão conceitual por classe. Duas fotos classificadas na mesma classe ainda terão o mesmo padrão. A visualização não tem escala e não representa uma leitura em teslas: a câmera classifica o motor, mas não mede seu campo magnético.
 
 O resultado mostra o estado da identificação, candidatos e, se o catálogo tiver o ID identificado, seus dados técnicos. Em caso de falha, reabra a câmera e faça uma nova captura.
 
