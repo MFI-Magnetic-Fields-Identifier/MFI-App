@@ -3,10 +3,10 @@ import type { LocalMotorDetection } from './localMotorDetector'
 
 const modelId = 'Xenova/owlvit-base-patch32'
 const labels = [
-  { prompt: 'a three phase AC induction motor with a cooling fan and ribbed metal housing', kind: 'motor_inducao', name: 'Motor de indução trifásico' },
-  { prompt: 'an industrial AC electric motor with cooling fins and an external fan', kind: 'motor_inducao', name: 'Motor de indução' },
-  { prompt: 'a brushed DC motor with visible brushes and a commutator', kind: 'motor_cc', name: 'Motor CC com escovas' },
-  { prompt: 'a stepper motor with a compact square metal housing and shaft', kind: 'motor_passo', name: 'Motor de passo' },
+  { prompt: 'a WEG W22 three-phase industrial electric motor with cooling fins and an external fan', kind: 'motor_inducao', name: 'Motor de indução trifásico' },
+  { prompt: 'an industrial three-phase AC induction motor with a ribbed metal housing, cooling fan and shaft', kind: 'motor_inducao', name: 'Motor de indução trifásico' },
+  { prompt: 'a small brushed DC motor with visible brushes or a copper commutator', kind: 'motor_cc', name: 'Motor CC com escovas' },
+  { prompt: 'a stepper motor with a compact square housing, four mounting screws and a shaft', kind: 'motor_passo', name: 'Motor de passo' },
 ] as const
 
 type DetectionOutput = {
@@ -157,13 +157,12 @@ async function detect(frame: ImageBitmap): Promise<{ result: LocalMotorDetection
   const y2 = Math.max(y1, Math.min(1, best.box.ymax / canvas.height))
   if (x2 - x1 < 0.04 || y2 - y1 < 0.04) return { result: null }
 
-  const classConfirmed = best.score >= 0.45
   return {
     canvas,
     box: best.box,
     result: {
-      motorClass: classConfirmed ? match.kind : 'motor_desconhecido',
-      label: classConfirmed ? match.name : 'Motor elétrico (tipo não confirmado)',
+      motorClass: match.kind,
+      label: `${match.name} (provável)`,
       score: best.score,
       bounds: { x: x1, y: y1, width: x2 - x1, height: y2 - y1 },
       frameId: 0,
