@@ -214,7 +214,7 @@ async function processFrame({ id, frame }: WorkerMessage): Promise<void> {
       try {
         const mask = await segmentMotor(canvas, box)
         lastMask = { bounds: result.bounds, motorClass: result.motorClass }
-        workerScope.postMessage({ id, mask }, [mask.data.buffer])
+        workerScope.postMessage({ id, mask, motorClass: result.motorClass }, [mask.data.buffer])
       } catch (error) {
         workerScope.postMessage({
           id,

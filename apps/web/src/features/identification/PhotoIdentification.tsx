@@ -50,12 +50,15 @@ export function PhotoIdentification() {
       setLiveStatus(modelLoaded ? 'analyzing' : 'loading-model')
       setLiveError(null)
       try {
-        const result = await detectMotorInFrame(makeVideoCanvas(video), (frameId, mask, error) => {
+        const result = await detectMotorInFrame(makeVideoCanvas(video), (_frameId, mask, error, motorClass) => {
           if (cancelled) return
           if (error) setSegmentationError(error)
-          if (mask) {
-            if (previousDetection?.frameId === frameId) previousDetection = { ...previousDetection, mask }
-            setDetection((current) => current?.frameId === frameId ? { ...current, mask } : current)
+          if (mask && motorClass) {
+            // Segmentation finishes after detector inference. Its frame id is
+            // therefore usually older than the current detection frame; keep
+            // the mask for the same tracked class instead of silently dropping it.
+            if (previousDetection?.motorClass === motorClass) previousDetection = { ...previousDetection, mask }
+            setDetection((current) => current?.motorClass === motorClass ? { ...current, mask } : current)
             setSegmentationError(null)
           }
         })
@@ -92,9 +95,8 @@ export function PhotoIdentification() {
           setLiveError(error instanceof Error ? error.message : 'Não foi possível carregar ou executar a IA local.')
         }
       } finally {
-        // The detector already limits work to one frame at a time. Start the next
-        // inference immediately so the overlay follows movement as quickly as the model allows.
-        if (!cancelled) timer = window.setTimeout(analyzeNextFrame, 0)
+        // Leave the device breathing room between full detector inferences.
+        if (!cancelled) timer = window.setTimeout(analyzeNextFrame, 300)
       }
     }
 
