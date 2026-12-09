@@ -1,5 +1,5 @@
 import { AutoProcessor, RawImage, SamModel, pipeline } from '@huggingface/transformers'
-import type { LocalMotorDetection } from './localMotorDetector'
+import type { LocalMotorDetection, MotorBounds } from './localMotorDetector'
 
 const modelId = 'Xenova/owlvit-base-patch32'
 const labels = [
@@ -172,14 +172,42 @@ async function detect(frame: ImageBitmap): Promise<{ result: LocalMotorDetection
 
 let queuedFrame: WorkerMessage | null = null
 let processingFrames = false
+let lastMask: { bounds: MotorBounds; motorClass: LocalMotorDetection['motorClass'] } | null = null
+let lastMaskAttempt: { bounds: MotorBounds; motorClass: LocalMotorDetection['motorClass']; time: number } | null = null
+
+function hasMoved(current: MotorBounds, previous: MotorBounds): boolean {
+  return Math.max(
+    Math.abs(current.x - previous.x),
+    Math.abs(current.y - previous.y),
+    Math.abs(current.width - previous.width),
+    Math.abs(current.height - previous.height),
+  ) > 0.04
+}
 
 async function processFrame({ id, frame }: WorkerMessage): Promise<void> {
   try {
     const { result, canvas, box } = await detect(frame)
     workerScope.postMessage({ id, result })
     if (result && canvas && box) {
+      const now = performance.now()
+      const changedFromMask = !lastMask
+        || result.motorClass !== lastMask.motorClass
+        || hasMoved(result.bounds, lastMask.bounds)
+      const changedFromAttempt = !lastMaskAttempt
+        || result.motorClass !== lastMaskAttempt.motorClass
+        || hasMoved(result.bounds, lastMaskAttempt.bounds)
+      const retryTimedOut = lastMaskAttempt !== null && now - lastMaskAttempt.time >= 5000
+      const needsMask = lastMask
+        ? changedFromMask && (changedFromAttempt || retryTimedOut)
+        : !lastMaskAttempt || changedFromAttempt || retryTimedOut
+      if (!needsMask) {
+        workerScope.postMessage({ id, maskSkipped: true })
+        return
+      }
+      lastMaskAttempt = { bounds: result.bounds, motorClass: result.motorClass, time: now }
       try {
         const mask = await segmentMotor(canvas, box)
+        lastMask = { bounds: result.bounds, motorClass: result.motorClass }
         workerScope.postMessage({ id, mask }, [mask.data.buffer])
       } catch (error) {
         workerScope.postMessage({

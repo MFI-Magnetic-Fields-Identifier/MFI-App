@@ -23,14 +23,19 @@ function getWorker(): Worker {
   if (detectorWorker) return detectorWorker
   detectorWorker = new Worker(new URL('./motorDetector.worker.ts', import.meta.url), { type: 'module' })
   detectorWorker.addEventListener('message', (event: MessageEvent) => {
-    const { id, result, error, mask, maskError } = event.data as {
+    const { id, result, error, mask, maskError, maskSkipped } = event.data as {
       id: number
       result?: LocalMotorDetection | null
       error?: string
       mask?: LocalMotorDetection['mask']
       maskError?: string
+      maskSkipped?: boolean
     }
-    if (mask || maskError) {
+    if (mask || maskError || maskSkipped) {
+      if (maskSkipped) {
+        maskUpdates.delete(id)
+        return
+      }
       maskUpdates.get(id)?.(id, mask, maskError)
       maskUpdates.delete(id)
       return

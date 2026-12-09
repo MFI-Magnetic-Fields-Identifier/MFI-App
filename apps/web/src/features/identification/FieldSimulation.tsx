@@ -18,12 +18,14 @@ export function FieldSimulation({ motorClass, mask, uncertain }: FieldSimulation
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const uncertainRef = useRef(uncertain)
   const maskCanvasRef = useRef<HTMLCanvasElement | null>(null)
+  const glowCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const edgePointsRef = useRef<EdgePoint[]>([])
   uncertainRef.current = uncertain
 
   useEffect(() => {
     if (!mask) {
       maskCanvasRef.current = null
+      glowCanvasRef.current = null
       edgePointsRef.current = []
       return
     }
@@ -56,11 +58,36 @@ export function FieldSimulation({ motorClass, mask, uncertain }: FieldSimulation
     }
     if (pixelCount < 24 || pixelCount > mask.width * mask.height * 0.92) {
       maskCanvasRef.current = null
+      glowCanvasRef.current = null
       edgePointsRef.current = []
       return
     }
     maskContext.putImageData(imageData, 0, 0)
     maskCanvasRef.current = maskCanvas
+
+    // Build the soft halo once per segmentation result instead of blurring
+    // three full canvases on every animation frame.
+    const glowCanvas = document.createElement('canvas')
+    glowCanvas.width = mask.width
+    glowCanvas.height = mask.height
+    const glowContext = glowCanvas.getContext('2d')
+    if (glowContext) {
+      glowContext.save()
+      glowContext.filter = 'blur(20px)'
+      glowContext.globalAlpha = 0.7
+      glowContext.drawImage(maskCanvas, 0, 0)
+      glowContext.filter = 'blur(8px)'
+      glowContext.globalAlpha = 0.9
+      glowContext.drawImage(maskCanvas, 0, 0)
+      glowContext.filter = 'none'
+      glowContext.globalAlpha = 1
+      glowContext.globalCompositeOperation = 'destination-out'
+      glowContext.drawImage(maskCanvas, 0, 0)
+      glowContext.restore()
+      glowCanvasRef.current = glowCanvas
+    } else {
+      glowCanvasRef.current = null
+    }
 
     const centerX = pixelCount ? totalX / pixelCount : mask.width / 2
     const centerY = pixelCount ? totalY / pixelCount : mask.height / 2
@@ -89,7 +116,8 @@ export function FieldSimulation({ motorClass, mask, uncertain }: FieldSimulation
       const palette = colors[motorClass] ?? { glow: '143, 35, 255', particle: '235, 204, 255', speed: 0.0004 }
     let animationFrame = 0
     const startTime = performance.now()
-    const pixelRatio = Math.min(window.devicePixelRatio || 1, 2)
+    const pixelRatio = Math.min(window.devicePixelRatio || 1, 1.5)
+    let lastDraw = 0
     const resize = () => {
       const { width, height } = canvas.getBoundingClientRect()
       const actualWidth = Math.max(1, Math.round(width * pixelRatio))
@@ -101,32 +129,21 @@ export function FieldSimulation({ motorClass, mask, uncertain }: FieldSimulation
       context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0)
     }
     const draw = (now: number) => {
+      if (now - lastDraw < 33) {
+        animationFrame = window.requestAnimationFrame(draw)
+        return
+      }
+      lastDraw = now
       resize()
       const width = canvas.clientWidth
       const height = canvas.clientHeight
       context.clearRect(0, 0, width, height)
       const opacity = uncertainRef.current ? 0.5 : 0.82
-      const maskCanvas = maskCanvasRef.current
-
-      if (maskCanvas) {
-        // Blur the segmented silhouette, then subtract the solid mask. This
-        // leaves a soft corona outside the actual motor edge.
-        context.save()
-        context.filter = 'blur(26px)'
-        context.globalAlpha = 0.68 * opacity
-        context.drawImage(maskCanvas, 0, 0, width, height)
-        context.filter = 'blur(10px)'
-        context.globalAlpha = 0.88 * opacity
-        context.drawImage(maskCanvas, 0, 0, width, height)
-        context.filter = 'blur(5px)'
+      const glowCanvas = glowCanvasRef.current
+      if (glowCanvas) {
+        context.globalAlpha = opacity
+        context.drawImage(glowCanvas, 0, 0, width, height)
         context.globalAlpha = 1
-        context.drawImage(maskCanvas, 0, 0, width, height)
-        context.filter = 'none'
-        context.globalCompositeOperation = 'destination-out'
-        context.globalAlpha = 1
-        context.drawImage(maskCanvas, 0, 0, width, height)
-        context.globalCompositeOperation = 'source-over'
-        context.restore()
       }
 
       // Small luminous particles move outward from sampled points on the
