@@ -1,4 +1,4 @@
-import { AutoProcessor, RawImage, SamModel, pipeline } from '@huggingface/transformers'
+import { pipeline } from '@huggingface/transformers'
 import type { LocalMotorDetection, MotorBounds } from './localMotorDetector'
 
 const modelId = 'Xenova/owlvit-base-patch32'
@@ -19,13 +19,6 @@ type ObjectDetector = (
   candidateLabels: string[],
   options: { top_k: number; threshold: number },
 ) => Promise<DetectionOutput[]>
-type MaskTensor = { dims: number[]; data: ArrayLike<number> }
-type SamInputs = { original_sizes: [number, number][]; reshaped_input_sizes: [number, number][]; [key: string]: unknown }
-type SamProcessor = ((image: RawImage, options: { input_points: number[][][]; input_labels: number[][] }) => Promise<SamInputs>) & {
-  post_process_masks: (masks: MaskTensor, originalSizes: [number, number][], reshapedSizes: [number, number][], options: { binarize: boolean }) => Promise<MaskTensor[]>
-}
-type SamRunner = (inputs: SamInputs) => Promise<{ pred_masks: MaskTensor; iou_scores: MaskTensor }>
-type Segmenter = { processor: SamProcessor; model: SamRunner }
 type WorkerMessage = { id: number; frame: ImageBitmap }
 
 const workerScope = self as unknown as {
@@ -34,7 +27,21 @@ const workerScope = self as unknown as {
 }
 
 let detectorPromise: Promise<ObjectDetector> | null = null
-let segmenterPromise: Promise<Segmenter> | null = null
+let openCvPromise: Promise<OpenCvApi> | null = null
+
+type CvMat = { data: Uint8Array; delete: () => void }
+type OpenCvApi = {
+  Mat: new (...args: unknown[]) => CvMat
+  matFromImageData: (imageData: ImageData) => CvMat
+  cvtColor: (source: CvMat, destination: CvMat, code: number) => void
+  grabCut: (image: CvMat, mask: CvMat, rect: unknown, bg: CvMat, fg: CvMat, iterations: number, mode: number) => void
+  Rect: new (x: number, y: number, width: number, height: number) => unknown
+  CV_8UC1: number
+  COLOR_RGBA2RGB: number
+  GC_INIT_WITH_RECT: number
+  GC_FGD: number
+  GC_PR_FGD: number
+}
 
 async function createDetector(): Promise<ObjectDetector> {
   if (typeof navigator !== 'undefined' && 'gpu' in navigator) {
@@ -47,25 +54,25 @@ async function createDetector(): Promise<ObjectDetector> {
   return await pipeline('zero-shot-object-detection', modelId, { dtype: 'q8' }) as unknown as ObjectDetector
 }
 
-async function createSegmenter(): Promise<Segmenter> {
-  const modelId = 'Xenova/slimsam-77-uniform'
-  const processor = await AutoProcessor.from_pretrained(modelId) as unknown as SamProcessor
-  // SlimSAM's browser WebGPU path can load and then fail during mask decoding.
-  // Use its quantized WASM path so the contour result is reliable.
-  const model = await SamModel.from_pretrained(modelId, { dtype: 'q8' }) as unknown as SamRunner
-  return { processor, model }
-}
-
-function getSegmenter(): Promise<Segmenter> {
-  segmenterPromise ??= createSegmenter().catch((error: unknown) => {
-    segmenterPromise = null
+async function getOpenCv(): Promise<OpenCvApi> {
+  openCvPromise ??= import('@techstark/opencv-js').then(async (module) => {
+    const runtime = module.default as unknown as OpenCvApi & { onRuntimeInitialized?: () => void; calledRun?: boolean }
+    if (runtime.Mat) return runtime
+    if (runtime instanceof Promise) return await runtime as unknown as OpenCvApi
+    await new Promise<void>((resolve) => {
+      runtime.onRuntimeInitialized = resolve
+      if (runtime.calledRun) resolve()
+    })
+    return runtime
+  }).catch((error: unknown) => {
+    openCvPromise = null
     throw error
   })
-  return segmenterPromise
+  return openCvPromise
 }
 
 async function segmentMotor(canvas: OffscreenCanvas, box: DetectionOutput['box']): Promise<{ data: Uint8Array; width: number; height: number }> {
-  const { processor, model } = await getSegmenter()
+  const cv = await getOpenCv()
   const boxWidth = box.xmax - box.xmin
   const boxHeight = box.ymax - box.ymin
   const paddingX = boxWidth * 0.16
@@ -76,40 +83,42 @@ async function segmentMotor(canvas: OffscreenCanvas, box: DetectionOutput['box']
   const cropBottom = Math.min(canvas.height, Math.ceil(box.ymax + paddingY))
   const cropWidth = Math.max(1, cropRight - cropX)
   const cropHeight = Math.max(1, cropBottom - cropY)
-  // SAM's memory use grows with the source crop. Camera frames can still be
-  // large enough to exhaust mobile memory, so downsample before materializing
-  // the model input while retaining the full-frame output coordinates below.
-  const inputScale = Math.min(1, 448 / Math.max(cropWidth, cropHeight))
+  // Classical GrabCut uses only the cropped pixels and no second neural model,
+  // keeping the segmentation stage small enough for mobile browsers.
+  const inputScale = Math.min(1, 320 / Math.max(cropWidth, cropHeight))
   const inputWidth = Math.max(1, Math.round(cropWidth * inputScale))
   const inputHeight = Math.max(1, Math.round(cropHeight * inputScale))
   const cropCanvas = new OffscreenCanvas(inputWidth, inputHeight)
-  const cropContext = cropCanvas.getContext('2d')
+  const cropContext = cropCanvas.getContext('2d', { willReadFrequently: true })
   if (!cropContext) throw new Error('Não foi possível preparar o recorte do motor.')
   cropContext.drawImage(canvas, cropX, cropY, cropWidth, cropHeight, 0, 0, inputWidth, inputHeight)
 
-  const image = RawImage.fromCanvas(cropCanvas)
-  const centerX = ((box.xmin + box.xmax) / 2 - cropX) * inputScale
-  const centerY = ((box.ymin + box.ymax) / 2 - cropY) * inputScale
-  const bodyY = ((box.ymin + boxHeight * 0.56) - cropY) * inputScale
-  const points = [
-    [centerX, centerY],
-    [(box.xmin + boxWidth * 0.28 - cropX) * inputScale, bodyY],
-    [(box.xmin + boxWidth * 0.72 - cropX) * inputScale, bodyY],
-    [Math.max(1, inputWidth * 0.04), Math.max(1, inputHeight * 0.04)],
-    [inputWidth - Math.max(1, inputWidth * 0.04), Math.max(1, inputHeight * 0.04)],
-    [inputWidth - Math.max(1, inputWidth * 0.04), inputHeight - Math.max(1, inputHeight * 0.04)],
-    [Math.max(1, inputWidth * 0.04), inputHeight - Math.max(1, inputHeight * 0.04)],
-  ]
-  const inputs = await processor(image, { input_points: [points], input_labels: [[1, 1, 1, 0, 0, 0, 0]] })
-  const output = await model(inputs)
-  const masks = await processor.post_process_masks(output.pred_masks, inputs.original_sizes, inputs.reshaped_input_sizes, { binarize: true })
-  const mask = masks[0]
-  const [batch, candidates, sourceHeight, sourceWidth] = mask.dims
-  const scoreData = output.iou_scores.data
-  const scoreOffset = scoreData.length >= candidates ? scoreData.length - candidates : 0
-  let selected = 0
-  for (let i = 1; i < candidates; i += 1) {
-    if (scoreData[scoreOffset + i] > scoreData[scoreOffset + selected]) selected = i
+  const pixels = cropContext.getImageData(0, 0, inputWidth, inputHeight)
+  const rgba = cv.matFromImageData(pixels)
+  const rgb = new cv.Mat()
+  const labels = new cv.Mat(inputHeight, inputWidth, cv.CV_8UC1)
+  const backgroundModel = new cv.Mat()
+  const foregroundModel = new cv.Mat()
+  let resultData: Uint8Array
+  try {
+    cv.cvtColor(rgba, rgb, cv.COLOR_RGBA2RGB)
+    const rectangle = new cv.Rect(
+      Math.max(1, Math.round((box.xmin - cropX) * inputScale)),
+      Math.max(1, Math.round((box.ymin - cropY) * inputScale)),
+      Math.max(1, Math.min(inputWidth - 2, Math.round(boxWidth * inputScale))),
+      Math.max(1, Math.min(inputHeight - 2, Math.round(boxHeight * inputScale))),
+    )
+    cv.grabCut(rgb, labels, rectangle, backgroundModel, foregroundModel, 2, cv.GC_INIT_WITH_RECT)
+    resultData = new Uint8Array(labels.data.length)
+    for (let i = 0; i < labels.data.length; i += 1) {
+      resultData[i] = labels.data[i] === cv.GC_FGD || labels.data[i] === cv.GC_PR_FGD ? 255 : 0
+    }
+  } finally {
+    rgba.delete()
+    rgb.delete()
+    labels.delete()
+    backgroundModel.delete()
+    foregroundModel.delete()
   }
   const targetWidth = Math.min(320, canvas.width)
   const scale = targetWidth / canvas.width
@@ -119,17 +128,15 @@ async function segmentMotor(canvas: OffscreenCanvas, box: DetectionOutput['box']
   const targetCropWidth = Math.max(1, Math.round(cropWidth * scale))
   const targetCropHeight = Math.max(1, Math.round(cropHeight * scale))
   const data = new Uint8Array(targetWidth * targetHeight)
-  const channelSize = sourceWidth * sourceHeight
-  const channelOffset = (batch - 1) * candidates * channelSize + selected * channelSize
   for (let y = 0; y < targetCropHeight; y += 1) {
     const targetY = targetCropY + y
     if (targetY >= targetHeight) continue
-    const sourceY = Math.min(sourceHeight - 1, Math.floor(y * sourceHeight / targetCropHeight))
+    const sourceY = Math.min(inputHeight - 1, Math.floor(y * inputHeight / targetCropHeight))
     for (let x = 0; x < targetCropWidth; x += 1) {
       const targetX = targetCropX + x
       if (targetX >= targetWidth) continue
-      const sourceX = Math.min(sourceWidth - 1, Math.floor(x * sourceWidth / targetCropWidth))
-      data[targetY * targetWidth + targetX] = mask.data[channelOffset + sourceY * sourceWidth + sourceX] > 0 ? 255 : 0
+      const sourceX = Math.min(inputWidth - 1, Math.floor(x * inputWidth / targetCropWidth))
+      data[targetY * targetWidth + targetX] = resultData[sourceY * inputWidth + sourceX]
     }
   }
   return { data, width: targetWidth, height: targetHeight }

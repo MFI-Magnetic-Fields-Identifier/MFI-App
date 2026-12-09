@@ -74,4 +74,4 @@ export async function detectMotorInFrame(canvas: HTMLCanvasElement, onMaskUpdate
   return result
 }
 
-export const localDetectorModelName = 'OWL-ViT + SlimSAM (no navegador)'
+export const localDetectorModelName = 'OWL-ViT + GrabCut/OpenCV (no navegador)'
