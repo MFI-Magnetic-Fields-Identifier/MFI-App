@@ -50,16 +50,9 @@ async function createDetector(): Promise<ObjectDetector> {
 async function createSegmenter(): Promise<Segmenter> {
   const modelId = 'Xenova/slimsam-77-uniform'
   const processor = await AutoProcessor.from_pretrained(modelId) as unknown as SamProcessor
-  let model: SamRunner
-  if (typeof navigator !== 'undefined' && 'gpu' in navigator) {
-    try {
-      model = await SamModel.from_pretrained(modelId, { device: 'webgpu', dtype: 'q8' }) as unknown as SamRunner
-    } catch {
-      model = await SamModel.from_pretrained(modelId, { dtype: 'q8' }) as unknown as SamRunner
-    }
-  } else {
-    model = await SamModel.from_pretrained(modelId, { dtype: 'q8' }) as unknown as SamRunner
-  }
+  // SlimSAM's browser WebGPU path can load and then fail during mask decoding.
+  // Use its quantized WASM path so the contour result is reliable.
+  const model = await SamModel.from_pretrained(modelId, { dtype: 'q8' }) as unknown as SamRunner
   return { processor, model }
 }
 

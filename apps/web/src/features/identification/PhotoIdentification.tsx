@@ -21,6 +21,7 @@ export function PhotoIdentification() {
   const [cameraError, setCameraError] = useState<string | null>(null)
   const [liveStatus, setLiveStatus] = useState<LiveStatus>('idle')
   const [liveError, setLiveError] = useState<string | null>(null)
+  const [segmentationError, setSegmentationError] = useState<string | null>(null)
   const [detection, setDetection] = useState<LocalMotorDetection | null>(null)
   const [videoRatio, setVideoRatio] = useState(4 / 3)
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -51,11 +52,11 @@ export function PhotoIdentification() {
       try {
         const result = await detectMotorInFrame(makeVideoCanvas(video), (frameId, mask, error) => {
           if (cancelled) return
-          if (error) setLiveError(`Não foi possível segmentar o contorno: ${error}`)
+          if (error) setSegmentationError(error)
           if (mask) {
             if (previousDetection?.frameId === frameId) previousDetection = { ...previousDetection, mask }
             setDetection((current) => current?.frameId === frameId ? { ...current, mask } : current)
-            setLiveError(null)
+            setSegmentationError(null)
           }
         })
         if (cancelled) return
@@ -107,6 +108,7 @@ export function PhotoIdentification() {
   async function startCamera() {
     setCameraError(null)
     setLiveError(null)
+    setSegmentationError(null)
     setDetection(null)
     if (!navigator.mediaDevices?.getUserMedia) {
       setCameraError('A câmera requer HTTPS (ou localhost) e suporte do navegador.')
@@ -145,6 +147,7 @@ export function PhotoIdentification() {
     setLiveStatus('idle')
     setDetection(null)
     setLiveError(null)
+    setSegmentationError(null)
   }
 
   const statusText: Record<LiveStatus, string> = {
@@ -167,7 +170,6 @@ export function PhotoIdentification() {
         {cameraOpen && detection && (
           <FieldSimulation
             motorClass={detection.motorClass}
-            bounds={detection.bounds}
             mask={detection.mask}
             uncertain={detection.score < 0.45}
           />
@@ -178,11 +180,12 @@ export function PhotoIdentification() {
         {!cameraOpen
           ? <button type="button" onClick={startCamera}>Iniciar câmera e análise ao vivo</button>
           : <button type="button" className="secondary-button" onClick={stopCamera}>Parar câmera</button>}
-        {cameraOpen && <span className="live-indicator"><span />{detection ? detection.mask ? 'Motor localizado e contorno acompanhado' : 'Motor localizado; segmentando o contorno…' : statusText[liveStatus]}</span>}
+        {cameraOpen && <span className="live-indicator"><span />{detection ? detection.mask ? 'Motor localizado e contorno acompanhado' : segmentationError ? 'Contorno indisponível' : 'Motor localizado; segmentando o contorno…' : statusText[liveStatus]}</span>}
       </div>
 
       {cameraError && <p className="upload-feedback upload-error" role="alert">{cameraError}</p>}
       {liveError && <p className="upload-feedback upload-error" role="alert">{liveError}</p>}
+      {segmentationError && <p className="upload-feedback upload-error" role="alert">Falha ao seguir a silhueta: {segmentationError}</p>}
       {cameraOpen && liveStatus === 'loading-model' && (
         <p className="upload-feedback">O modelo é baixado uma vez e fica em cache no navegador. A primeira inicialização pode demorar.</p>
       )}
