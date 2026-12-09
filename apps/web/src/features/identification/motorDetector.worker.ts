@@ -76,23 +76,29 @@ async function segmentMotor(canvas: OffscreenCanvas, box: DetectionOutput['box']
   const cropBottom = Math.min(canvas.height, Math.ceil(box.ymax + paddingY))
   const cropWidth = Math.max(1, cropRight - cropX)
   const cropHeight = Math.max(1, cropBottom - cropY)
-  const cropCanvas = new OffscreenCanvas(cropWidth, cropHeight)
+  // SAM's memory use grows with the source crop. Camera frames can still be
+  // large enough to exhaust mobile memory, so downsample before materializing
+  // the model input while retaining the full-frame output coordinates below.
+  const inputScale = Math.min(1, 448 / Math.max(cropWidth, cropHeight))
+  const inputWidth = Math.max(1, Math.round(cropWidth * inputScale))
+  const inputHeight = Math.max(1, Math.round(cropHeight * inputScale))
+  const cropCanvas = new OffscreenCanvas(inputWidth, inputHeight)
   const cropContext = cropCanvas.getContext('2d')
   if (!cropContext) throw new Error('Não foi possível preparar o recorte do motor.')
-  cropContext.drawImage(canvas, cropX, cropY, cropWidth, cropHeight, 0, 0, cropWidth, cropHeight)
+  cropContext.drawImage(canvas, cropX, cropY, cropWidth, cropHeight, 0, 0, inputWidth, inputHeight)
 
   const image = RawImage.fromCanvas(cropCanvas)
-  const centerX = (box.xmin + box.xmax) / 2 - cropX
-  const centerY = (box.ymin + box.ymax) / 2 - cropY
-  const bodyY = (box.ymin + boxHeight * 0.56) - cropY
+  const centerX = ((box.xmin + box.xmax) / 2 - cropX) * inputScale
+  const centerY = ((box.ymin + box.ymax) / 2 - cropY) * inputScale
+  const bodyY = ((box.ymin + boxHeight * 0.56) - cropY) * inputScale
   const points = [
     [centerX, centerY],
-    [box.xmin + boxWidth * 0.28 - cropX, bodyY],
-    [box.xmin + boxWidth * 0.72 - cropX, bodyY],
-    [Math.max(1, cropWidth * 0.04), Math.max(1, cropHeight * 0.04)],
-    [cropWidth - Math.max(1, cropWidth * 0.04), Math.max(1, cropHeight * 0.04)],
-    [cropWidth - Math.max(1, cropWidth * 0.04), cropHeight - Math.max(1, cropHeight * 0.04)],
-    [Math.max(1, cropWidth * 0.04), cropHeight - Math.max(1, cropHeight * 0.04)],
+    [(box.xmin + boxWidth * 0.28 - cropX) * inputScale, bodyY],
+    [(box.xmin + boxWidth * 0.72 - cropX) * inputScale, bodyY],
+    [Math.max(1, inputWidth * 0.04), Math.max(1, inputHeight * 0.04)],
+    [inputWidth - Math.max(1, inputWidth * 0.04), Math.max(1, inputHeight * 0.04)],
+    [inputWidth - Math.max(1, inputWidth * 0.04), inputHeight - Math.max(1, inputHeight * 0.04)],
+    [Math.max(1, inputWidth * 0.04), inputHeight - Math.max(1, inputHeight * 0.04)],
   ]
   const inputs = await processor(image, { input_points: [points], input_labels: [[1, 1, 1, 0, 0, 0, 0]] })
   const output = await model(inputs)
